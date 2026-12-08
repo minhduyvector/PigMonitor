@@ -1,17 +1,18 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal, ScrollView } from "@getpaseo/plugin/client/react-native";
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { Column, Dir, Row, View as PigView } from "../../shared/piggery/view.ts";
+import type { Column, Dir, Row, Task, View as PigView } from "../../shared/piggery/view.ts";
 import { Legend } from "../kit/panel.tsx";
 import { AvatarStack } from "../piggery/role.tsx";
 import { Chip } from "../kit/badge.tsx";
-import { statusColour, usePalette } from "../piggery/palette.tsx";
+import { paint, statusColour, usePalette } from "../piggery/palette.tsx";
+import { Appear, isFresh, Light } from "../kit/motion.tsx";
 import { PressRow } from "../kit/press.tsx";
 import { AgentCard } from "../piggery/row.tsx";
 import { MultiSelect, Select } from "../kit/select.tsx";
 import { CARD_RADIUS, ICON_SIZE, ORG_CARD, RADIUS, ROW_MIN, SPACING, text, tint } from "../kit/theme.ts";
-import { graphOf, type Item, itemsIn, type Node, type Tree, treeOf } from "./graph-layout.ts";
+import { graphOf, handoffsIn, type Item, itemsIn, type Node, type Seen, type Tree, treeOf } from "./graph-layout.ts";
 
 const TEAM_CHIPS_MAX = 5;
 
@@ -56,21 +57,49 @@ const PORT = 6;
 const SIBLING_GAP = SPACING[4];
 const GRID = 24;
 
-function railColour(theme: PluginTheme): string {
-  return tint(theme.colors.foregroundMuted, "88");
+// When each agent was last handed something, for the light along its connector and its card lighting up.
+const Arrivals = createContext<ReadonlyMap<string, number>>(new Map());
+
+function useArrival(row: Row | undefined): number | undefined {
+  const stamp = useContext(Arrivals).get(row?.id ?? "");
+  return isFresh(stamp) ? stamp : undefined;
 }
 
-function Port({ theme }: { theme: PluginTheme }) {
-  return <View style={{ width: PORT, height: PORT, borderRadius: PORT / 2, backgroundColor: theme.colors.surface1, borderWidth: EDGE, borderColor: railColour(theme), marginTop: -PORT / 2 }} />;
+function useArrivals(view: PigView): ReadonlyMap<string, number> {
+  const seen = useRef(new Map<string, Seen>());
+  const [arrivals, setArrivals] = useState<ReadonlyMap<string, number>>(new Map());
+  useEffect(() => {
+    const now = Date.now();
+    const handed = handoffsIn(seen.current, view);
+    if (handed.length > 0) setArrivals((old) => new Map([...old, ...handed.map((id) => [id, now] as const)]));
+  }, [view]);
+  return arrivals;
 }
 
-function Stem({ theme }: { theme: PluginTheme }) {
+// Cards rise in level by level, and the connectors under a card come in just after it.
+const STEP_MS = 90;
+
+// Like TavrixUI's Agent Crew, the connectors from a card take that card's colour; the team's take the accent.
+function railColour(colour: string): string {
+  return tint(colour, "99");
+}
+
+function Port({ theme, colour }: { theme: PluginTheme; colour: string }) {
+  return <View style={{ width: PORT, height: PORT, borderRadius: PORT / 2, backgroundColor: theme.colors.surface1, borderWidth: EDGE, borderColor: railColour(colour), marginTop: -PORT / 2 }} />;
+}
+
+function Stem({ theme, colour }: { theme: PluginTheme; colour: string }) {
   return (
     <View style={{ alignItems: "center" }}>
-      <Port theme={theme} />
-      <View style={{ width: EDGE, height: DROP - PORT / 2, backgroundColor: railColour(theme) }} />
+      <Port theme={theme} colour={colour} />
+      <View style={{ width: EDGE, height: DROP - PORT / 2, backgroundColor: railColour(colour) }} />
     </View>
   );
+}
+
+function useRowColour(theme: PluginTheme): (row: Row | undefined) => string {
+  const palette = usePalette(theme);
+  return (row) => (!row || row.dim ? theme.colors.foregroundMuted : paint(palette, row.role, row.id));
 }
 
 const RAIL_INSET = SPACING[6];
@@ -86,8 +115,8 @@ function columnWidth(node: Node): number {
   return ORG_CARD + (RAIL_INSET + RAIL_REACH) * depthOf(node);
 }
 
-function Elbow({ theme, first, last, stemAt }: { theme: PluginTheme; first: boolean; last: boolean; stemAt: number }) {
-  const rail = railColour(theme);
+function Elbow({ colour, first, last, stemAt, light }: { colour: string; first: boolean; last: boolean; stemAt: number; light?: { stamp: number; fromX: number } }) {
+  const rail = railColour(colour);
   const only = first && last;
   const middle = !first && !last;
   return (
@@ -95,68 +124,134 @@ function Elbow({ theme, first, last, stemAt }: { theme: PluginTheme; first: bool
       <View style={{ width: stemAt, borderColor: rail, borderTopWidth: first ? 0 : EDGE, borderRightWidth: last && !first ? EDGE : 0, borderTopRightRadius: last && !first ? ELBOW : 0 }} />
       <View style={{ flex: 1, borderColor: rail, borderTopWidth: last ? 0 : EDGE, borderLeftWidth: first && !last ? EDGE : 0, borderTopLeftRadius: first && !last ? ELBOW : 0 }} />
       {only || middle ? <View style={{ position: "absolute", left: stemAt, top: 0, bottom: 0, width: EDGE, backgroundColor: rail }} /> : null}
+      {light ? <Light key={light.stamp} colour={colour} fromX={light.fromX} x={stemAt} toY={DROP} edge={EDGE} /> : null}
     </View>
   );
 }
 
-function Stack({ theme, kids, task, open }: { theme: PluginTheme; kids: Node[]; task: (id: string) => string | undefined; open: (id: string) => void }) {
-  const rail = railColour(theme);
+function Stack({ theme, colour, kids, level, task, open }: { theme: PluginTheme; colour: string; kids: Node[]; level: number; task: (id: string) => Task | undefined; open: (id: string) => void }) {
   return (
-    <View style={{ marginLeft: RAIL_INSET }}>
+    <Appear lift={0} delay={level * STEP_MS} style={{ marginLeft: RAIL_INSET }}>
       <View style={{ position: "absolute", left: -PORT / 2 + EDGE / 2, top: 0, zIndex: 1 }}>
-        <Port theme={theme} />
+        <Port theme={theme} colour={colour} />
       </View>
-      {kids.map((kid, i) => {
-        const last = i === kids.length - 1;
-        return (
-          <View key={kid.row?.id ?? i} style={{ flexDirection: "row", alignItems: "flex-start" }}>
-            <View style={{ width: RAIL_REACH, alignSelf: "stretch" }}>
-              {last ? (
-                <View style={{ position: "absolute", left: 0, top: 0, width: RAIL_REACH, height: TICK_Y + EDGE, borderColor: rail, borderLeftWidth: EDGE, borderBottomWidth: EDGE, borderBottomLeftRadius: ELBOW }} />
-              ) : (
-                <>
-                  <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: EDGE, backgroundColor: rail }} />
-                  <View style={{ position: "absolute", left: 0, top: TICK_Y, width: RAIL_REACH, height: EDGE, backgroundColor: rail }} />
-                </>
-              )}
-            </View>
-            <View style={{ paddingTop: STACK_GAP }}>
-              {kid.row ? (
-                <View style={{ width: ORG_CARD }}>
-                  <AgentCard theme={theme} row={kid.row} task={task(kid.row.id)} onPress={() => open(kid.row!.id)} />
-                </View>
-              ) : null}
-              {kid.kids.length > 0 ? <Stack theme={theme} kids={kid.kids} task={task} open={open} /> : null}
-            </View>
+      {kids.map((kid, i) => (
+        <StackRow key={kid.row?.id ?? i} theme={theme} colour={colour} kid={kid} last={i === kids.length - 1} level={level} task={task} open={open} />
+      ))}
+    </Appear>
+  );
+}
+
+function StackRow({ theme, colour, kid, last, level, task, open }: { theme: PluginTheme; colour: string; kid: Node; last: boolean; level: number; task: (id: string) => Task | undefined; open: (id: string) => void }) {
+  const rail = railColour(colour);
+  const kidColour = useRowColour(theme)(kid.row);
+  const arrived = useArrival(kid.row);
+  return (
+    <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+      <View style={{ width: RAIL_REACH, alignSelf: "stretch" }}>
+        {last ? (
+          <View style={{ position: "absolute", left: 0, top: 0, width: RAIL_REACH, height: TICK_Y + EDGE, borderColor: rail, borderLeftWidth: EDGE, borderBottomWidth: EDGE, borderBottomLeftRadius: ELBOW }} />
+        ) : (
+          <>
+            <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: EDGE, backgroundColor: rail }} />
+            <View style={{ position: "absolute", left: 0, top: TICK_Y, width: RAIL_REACH, height: EDGE, backgroundColor: rail }} />
+          </>
+        )}
+        {arrived ? (
+          <View style={{ position: "absolute", left: 0, top: TICK_Y }}>
+            <Light key={arrived} colour={colour} fromX={0} x={RAIL_REACH} toY={0} edge={EDGE} />
           </View>
-        );
-      })}
+        ) : null}
+      </View>
+      <View style={{ paddingTop: STACK_GAP }}>
+        {kid.row ? (
+          <Appear delay={level * STEP_MS} style={{ width: ORG_CARD }}>
+            <AgentCard theme={theme} row={kid.row} task={task(kid.row.id)} arrived={arrived} onPress={() => open(kid.row!.id)} />
+          </Appear>
+        ) : null}
+        {kid.kids.length > 0 ? <Stack theme={theme} colour={kidColour} kids={kid.kids} level={level + 1} task={task} open={open} /> : null}
+      </View>
     </View>
   );
 }
 
-function Subtree({ theme, node, task, open }: { theme: PluginTheme; node: Node; task: (id: string) => string | undefined; open: (id: string) => void }) {
-  const n = node.kids.length;
-  if (n === 0) return null;
-  const lean = columnWidth(node.kids[n - 1]) - ORG_CARD;
+// Like TavrixUI's Agent Crew, the team and its leads spread their reports side by side under one bus; deeper levels stack under their card.
+const FAN_LEVELS = 2;
+
+interface Shape {
+  width: number;
+  anchor: number;
+}
+
+function shapeOf(node: Node, level: number): Shape {
+  if (node.kids.length === 0) return { width: ORG_CARD, anchor: ORG_CARD / 2 };
+  if (level >= FAN_LEVELS) return { width: columnWidth(node), anchor: ORG_CARD / 2 };
+  return fanShape(node.kids, level + 1);
+}
+
+// The row of reports is as wide as their columns; the bus runs from the first card's centre to the last, and the parent sits over its middle.
+function fanShape(kids: Node[], level: number): Shape & { kids: Shape[] } {
+  const shapes = kids.map((kid) => shapeOf(kid, level));
+  const anchors: number[] = [];
+  let width = 0;
+  for (const s of shapes) {
+    anchors.push(width + SIBLING_GAP / 2 + s.anchor);
+    width += s.width + SIBLING_GAP;
+  }
+  return { width, anchor: anchors.length === 0 ? 0 : (anchors[0] + anchors[anchors.length - 1]) / 2, kids: shapes };
+}
+
+function Fan({ theme, colour, kids, level, task, open }: { theme: PluginTheme; colour: string; kids: Node[]; level: number; task: (id: string) => Task | undefined; open: (id: string) => void }) {
+  const arrivals = useContext(Arrivals);
+  if (kids.length === 0) return null;
+  const shape = fanShape(kids, level + 1);
+  const starts = shape.kids.map((_, i) => shape.kids.slice(0, i).reduce((sum, k) => sum + k.width + SIBLING_GAP, 0));
   return (
-    <View style={{ alignItems: "center" }}>
-      <Stem theme={theme} />
-      <View style={{ flexDirection: "row", alignItems: "flex-start", paddingLeft: lean }}>
-        {node.kids.map((kid, i) => (
-          <View key={kid.row?.id ?? i} style={{ alignItems: "flex-start" }}>
-            <Elbow theme={theme} first={i === 0} last={i === n - 1} stemAt={SIBLING_GAP / 2 + ORG_CARD / 2} />
-            <View style={{ paddingHorizontal: SIBLING_GAP / 2, width: columnWidth(kid) + SIBLING_GAP }}>
-              {kid.row ? (
-                <View style={{ width: ORG_CARD }}>
-                  <AgentCard theme={theme} row={kid.row} task={task(kid.row.id)} onPress={() => open(kid.row!.id)} />
-                </View>
-              ) : null}
-              {kid.kids.length > 0 ? <Stack theme={theme} kids={kid.kids} task={task} open={open} /> : null}
+    <View style={{ width: shape.width }}>
+      <Appear lift={0} delay={level * STEP_MS + STEP_MS / 2} style={{ alignSelf: "flex-start", marginLeft: shape.anchor - PORT / 2 }}>
+        <Stem theme={theme} colour={colour} />
+      </Appear>
+      <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+        {kids.map((kid, i) => {
+          const stamp = arrivals.get(kid.row?.id ?? "");
+          return (
+            <View key={kid.row?.id ?? i} style={{ width: shape.kids[i].width + SIBLING_GAP }}>
+              <Appear lift={0} delay={level * STEP_MS + STEP_MS / 2}>
+                <Elbow colour={colour} first={i === 0} last={i === kids.length - 1} stemAt={SIBLING_GAP / 2 + shape.kids[i].anchor} light={isFresh(stamp) ? { stamp, fromX: shape.anchor - starts[i] } : undefined} />
+              </Appear>
+              <View style={{ paddingHorizontal: SIBLING_GAP / 2 }}>
+                <Branch theme={theme} node={kid} level={level + 1} shape={shape.kids[i]} task={task} open={open} />
+              </View>
             </View>
-          </View>
-        ))}
+          );
+        })}
       </View>
+    </View>
+  );
+}
+
+function Branch({ theme, node, level, shape, task, open }: { theme: PluginTheme; node: Node; level: number; shape: Shape; task: (id: string) => Task | undefined; open: (id: string) => void }) {
+  const colour = useRowColour(theme)(node.row);
+  const arrived = useArrival(node.row);
+  return (
+    <View style={{ width: shape.width }}>
+      {node.row ? (
+        <Appear delay={level * STEP_MS} style={{ width: ORG_CARD, marginLeft: shape.anchor - ORG_CARD / 2 }}>
+          <AgentCard theme={theme} row={node.row} task={task(node.row.id)} arrived={arrived} onPress={() => open(node.row!.id)} />
+        </Appear>
+      ) : null}
+      {node.kids.length === 0 ? null : level >= FAN_LEVELS ? <Stack theme={theme} colour={colour} kids={node.kids} level={level + 1} task={task} open={open} /> : <Fan theme={theme} colour={colour} kids={node.kids} level={level} task={task} open={open} />}
+    </View>
+  );
+}
+
+// The team's pill sits over the middle of its bus: pad the fan so that middle is its centre.
+function TeamTree({ theme, roots, task, open }: { theme: PluginTheme; roots: Node[]; task: (id: string) => Task | undefined; open: (id: string) => void }) {
+  const shape = fanShape(roots, 1);
+  const lean = shape.width - 2 * shape.anchor;
+  return (
+    <View style={{ paddingLeft: Math.max(0, -lean), paddingRight: Math.max(0, lean) }}>
+      <Fan theme={theme} colour={theme.colors.accent} kids={roots} level={0} task={task} open={open} />
     </View>
   );
 }
@@ -279,15 +374,26 @@ function ZoomBar({ theme, scale, onScale, onFit, onExpand }: { theme: PluginThem
   );
 }
 
-function GraphBody({ theme, teams, solos, tree, task, open }: { theme: PluginTheme; teams: TeamSpec[]; solos: Row[]; tree: Tree; task: (id: string) => string | undefined; open: (id: string) => void }) {
+function SoloCard({ theme, row, task, open }: { theme: PluginTheme; row: Row; task: (id: string) => Task | undefined; open: (id: string) => void }) {
+  const arrived = useArrival(row);
+  return (
+    <Appear style={{ width: ORG_CARD }}>
+      <AgentCard theme={theme} row={row} task={task(row.id)} arrived={arrived} onPress={() => open(row.id)} />
+    </Appear>
+  );
+}
+
+function GraphBody({ theme, teams, solos, tree, task, open }: { theme: PluginTheme; teams: TeamSpec[]; solos: Row[]; tree: Tree; task: (id: string) => Task | undefined; open: (id: string) => void }) {
   return (
     <View style={{ gap: SPACING[6], alignItems: "center" }}>
       {teams.length > 0 ? (
         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACING[8] }}>
           {teams.map((t) => (
             <View key={t.id} style={{ alignItems: "center" }}>
-              <TeamNode theme={theme} name={t.name} template={t.template} rows={t.rows} icon="Users" onPress={t.onHead} />
-              <Subtree theme={theme} node={{ kids: graphOf(t.rows, tree) }} task={task} open={open} />
+              <Appear>
+                <TeamNode theme={theme} name={t.name} template={t.template} rows={t.rows} icon="Users" onPress={t.onHead} />
+              </Appear>
+              <TeamTree theme={theme} roots={graphOf(t.rows, tree)} task={task} open={open} />
             </View>
           ))}
         </View>
@@ -302,9 +408,7 @@ function GraphBody({ theme, teams, solos, tree, task, open }: { theme: PluginThe
           </View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACING[3], maxWidth: ORG_CARD * 4 + SPACING[3] * 3 }}>
             {solos.map((row) => (
-              <View key={row.id} style={{ width: ORG_CARD }}>
-                <AgentCard theme={theme} row={row} task={task(row.id)} onPress={() => open(row.id)} />
-              </View>
+              <SoloCard key={row.id} theme={theme} row={row} task={task} open={open} />
             ))}
           </View>
         </View>
@@ -348,7 +452,7 @@ function GraphCanvas({ theme, onExpand, tall, children }: { theme: PluginTheme; 
   );
 }
 
-function DirGraph({ theme, label, teams, solos, tree, task, open }: { theme: PluginTheme; label: string; teams: TeamSpec[]; solos: Row[]; tree: Tree; task: (id: string) => string | undefined; open: (id: string) => void }) {
+function DirGraph({ theme, label, teams, solos, tree, task, open }: { theme: PluginTheme; label: string; teams: TeamSpec[]; solos: Row[]; tree: Tree; task: (id: string) => Task | undefined; open: (id: string) => void }) {
   const [big, setBig] = useState(false);
   const body = <GraphBody theme={theme} teams={teams} solos={solos} tree={tree} task={task} open={open} />;
   return (
@@ -416,7 +520,7 @@ export function Graph({ theme, view, dirs, open }: { theme: PluginTheme; view: P
   const boardDirs = dirs ? dirs.flatMap((d) => view.board.dirs.filter((b) => b.path === d.path)) : view.board.dirs;
   const teamTabs = dirs ? view.tabs.map((t) => ({ ...t, count: all.filter((i) => (i.row.tabs ?? []).includes(t.key)).length })).filter((t) => t.key === "" || t.count > 0) : view.tabs;
   const teamName = (id: string | undefined) => view.tabs.find((t) => t.key === id)?.label ?? "";
-  const taskOf = (id: string) => view.details[id]?.task?.title;
+  const taskOf = (id: string) => view.details[id]?.task;
   const tree = treeOf(view);
   const inTeam = all.filter((i) => (i.row.tabs ?? []).includes(team));
   const goneCount = inTeam.filter((i) => i.row.status === "gone").length;
@@ -430,49 +534,52 @@ export function Graph({ theme, view, dirs, open }: { theme: PluginTheme; view: P
   const graphOptions = allBands.map((b) => ({ value: b.dir.path, label: dirWords(b.dir.label).name, count: b.items.length }));
   const columns = view.board.columns.filter((c) => c.status !== "gone" || goneShown);
   const legend = columns.filter((c) => shown.some((i) => i.row.status === c.status)).map((c) => ({ label: columnWord(c), colour: statusColour(palette, c.status) }));
+  const arrivals = useArrivals(view);
   return (
-    <View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACING[2], paddingHorizontal: SPACING[4], paddingTop: SPACING[3] }}>
-        {teamTabs.length <= TEAM_CHIPS_MAX ? (
-          <>
-            <Text style={text(theme, "label")}>Team</Text>
-            {teamTabs.map((t) => (
-              <Chip key={t.key} theme={theme} label={t.label} count={t.count} on={team === t.key} onPress={() => setTeam(t.key)} />
-            ))}
-          </>
-        ) : (
-          <Select theme={theme} label="Team" value={team} options={teamTabs.map((t) => ({ value: t.key, label: t.label, count: t.count }))} onPick={setTeam} />
-        )}
-        {allBands.length > 1 ? <MultiSelect theme={theme} label="Graphs" values={allBands.filter((b) => !hidden.has(b.dir.path)).map((b) => b.dir.path)} options={graphOptions} onChange={(shown) => setHiddenDirs(allBands.map((b) => b.dir.path).filter((p) => !shown.includes(p)))} /> : null}
-        <View style={{ flex: 1 }} />
-        <Legend theme={theme} entries={legend} />
-        <Chip theme={theme} label={gone ? "Hide gone" : "Show gone"} count={goneCount} on={gone} onPress={() => setGone(!gone)} />
-      </View>
-      {allBands.length === 0 ? <GraphEmpty theme={theme} team={team} goneCount={goneCount} onShowGone={() => setGone(true)} /> : null}
-      {allBands.length > 0 && bands.length === 0 ? (
-        <View style={{ alignItems: "center", gap: SPACING[2], paddingVertical: SPACING[8] }}>
-          <Text style={text(theme, "meta")}>Every graph is hidden.</Text>
-          <Chip theme={theme} label="Show all" count={allBands.length} on={false} onPress={() => setHiddenDirs([])} />
+    <Arrivals.Provider value={arrivals}>
+      <View>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACING[2], paddingHorizontal: SPACING[4], paddingTop: SPACING[3] }}>
+          {teamTabs.length <= TEAM_CHIPS_MAX ? (
+            <>
+              <Text style={text(theme, "label")}>Team</Text>
+              {teamTabs.map((t) => (
+                <Chip key={t.key} theme={theme} label={t.label} count={t.count} on={team === t.key} onPress={() => setTeam(t.key)} />
+              ))}
+            </>
+          ) : (
+            <Select theme={theme} label="Team" value={team} options={teamTabs.map((t) => ({ value: t.key, label: t.label, count: t.count }))} onPick={setTeam} />
+          )}
+          {allBands.length > 1 ? <MultiSelect theme={theme} label="Graphs" values={allBands.filter((b) => !hidden.has(b.dir.path)).map((b) => b.dir.path)} options={graphOptions} onChange={(shown) => setHiddenDirs(allBands.map((b) => b.dir.path).filter((p) => !shown.includes(p)))} /> : null}
+          <View style={{ flex: 1 }} />
+          <Legend theme={theme} entries={legend} />
+          <Chip theme={theme} label={gone ? "Hide gone" : "Show gone"} count={goneCount} on={gone} onPress={() => setGone(!gone)} />
         </View>
-      ) : null}
-      <View style={{ paddingHorizontal: SPACING[4] }}>
-        {bands.map(({ dir, items: whole }) => {
-          const isOpen = unfolded(dir);
-          const items = dir.folded ? whole : visible(whole);
-          const teams = groupsOf(items.filter((i) => i.row.team), (i) => i.row.team ?? "");
-          const solos = items.filter((i) => !i.row.team).map((i) => i.row);
-          return (
-            <View key={dir.path}>
-              <BandHead theme={theme} label={dir.label} items={items} columns={view.board.columns} fold={{ open: isOpen, onToggle: () => setOpened({ ...opened, [dir.path]: !isOpen }) }} />
-              {isOpen ? (
-                <View style={{ paddingTop: SPACING[2] }}>
-                  <DirGraph theme={theme} label={dir.label} teams={teams.map(([teamId, group]) => ({ id: teamId, name: teamName(teamId), template: tree.templates.get(teamId), rows: group.map((i) => i.row), onHead: view.details[`\u0000team:${teamId}`] ? () => open(`\u0000team:${teamId}`) : undefined }))} solos={solos} tree={tree} task={taskOf} open={open} />
-                </View>
-              ) : null}
-            </View>
-          );
-        })}
+        {allBands.length === 0 ? <GraphEmpty theme={theme} team={team} goneCount={goneCount} onShowGone={() => setGone(true)} /> : null}
+        {allBands.length > 0 && bands.length === 0 ? (
+          <View style={{ alignItems: "center", gap: SPACING[2], paddingVertical: SPACING[8] }}>
+            <Text style={text(theme, "meta")}>Every graph is hidden.</Text>
+            <Chip theme={theme} label="Show all" count={allBands.length} on={false} onPress={() => setHiddenDirs([])} />
+          </View>
+        ) : null}
+        <View style={{ paddingHorizontal: SPACING[4] }}>
+          {bands.map(({ dir, items: whole }) => {
+            const isOpen = unfolded(dir);
+            const items = dir.folded ? whole : visible(whole);
+            const teams = groupsOf(items.filter((i) => i.row.team), (i) => i.row.team ?? "");
+            const solos = items.filter((i) => !i.row.team).map((i) => i.row);
+            return (
+              <View key={dir.path}>
+                <BandHead theme={theme} label={dir.label} items={items} columns={view.board.columns} fold={{ open: isOpen, onToggle: () => setOpened({ ...opened, [dir.path]: !isOpen }) }} />
+                {isOpen ? (
+                  <View style={{ paddingTop: SPACING[2] }}>
+                    <DirGraph theme={theme} label={dir.label} teams={teams.map(([teamId, group]) => ({ id: teamId, name: teamName(teamId), template: tree.templates.get(teamId), rows: group.map((i) => i.row), onHead: view.details[`\u0000team:${teamId}`] ? () => open(`\u0000team:${teamId}`) : undefined }))} solos={solos} tree={tree} task={taskOf} open={open} />
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
       </View>
-    </View>
+    </Arrivals.Provider>
   );
 }

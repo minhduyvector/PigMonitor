@@ -9,6 +9,7 @@ import { AVATAR } from "../kit/avatar.tsx";
 import { Pill } from "../kit/pill.tsx";
 import { paint, usePalette } from "../piggery/palette.tsx";
 import { RoleAvatar } from "../piggery/role.tsx";
+import { modelWord } from "../piggery/row.tsx";
 import { STATUS_WORD, StatusDot, StatusPill, StatusWord } from "../piggery/status.tsx";
 import { AnchoredMenu, type MenuItem } from "../kit/menu.tsx";
 import { useCompact } from "../kit/platform.ts";
@@ -82,7 +83,7 @@ export function ChatHead({ theme, item, route, chat, writable, steps, onBack, on
   const link = <PaseoLink theme={theme} id={item.row.id} route={route} chat={chat} writable={writable} />;
   const { row } = item;
   const colour = paint(palette, row.role, row.id);
-  const sub = [row.harness, row.model && row.model !== "-" ? row.model : undefined, row.ctx ? `${row.ctx} ctx` : undefined, row.turns ? `${row.turns} turns` : undefined].filter(Boolean).join(" · ");
+  const sub = [row.harness, row.model && row.model !== "-" ? modelWord(row.model) : undefined, row.ctx ? `${row.ctx} ctx` : undefined, row.turns ? `${row.turns} turns` : undefined].filter(Boolean).join(" · ");
   const project = basenameOf(item.dir.path);
   return (
     <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ zIndex: 1, borderBottomWidth: 1, borderBottomColor: theme.colors.border, backgroundColor: theme.colors.surface0 }}>

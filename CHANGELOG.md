@@ -4,6 +4,11 @@ All notable changes to PigMonitor are listed here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed
+
+- A new look after [TavrixUI](https://tavrixui.vercel.app/components), the same on every screen: agent cards, the Graph, the detail dialog, the Overview's bars and the Sessions list are raised cards on a soft tray, with pastel badges and stat tiles, in dark and light. The Graph draws teams as a tree, and cards slide in, status dots pulse and working cards shimmer, as in Agent Crew.
+- Tail the session reads as a trail of steps: each tool call shows its command and the results under it, newest first, so on a phone what the agent is doing now is in view without scrolling. Each page of the detail dialog opens at its top.
+
 ## [0.2.1] - 2026-10-12
 
 ### Added

@@ -6,7 +6,7 @@ import { headlineOf, readAgo } from "../piggery/events.ts";
 import type { ColourKey } from "../../shared/piggery/palette.ts";
 import { tileWidth } from "./tiles.ts";
 import type { Daemon, Summary } from "../../shared/piggery/view.ts";
-import { DOT, RADIUS, SPACING, text, tint } from "../kit/theme.ts";
+import { cardSurfaces, DOT, RADIUS, SPACING, text, tint } from "../kit/theme.ts";
 import { usePalette } from "../piggery/palette.tsx";
 import { GRACE_MS, pollEvery } from "../kit/poll.ts";
 
@@ -28,17 +28,19 @@ const HEADLINE_COLOUR: Record<"warning" | "success" | "muted", Colour> = { warni
 const TILE_MIN = 88;
 const TILE_MAX = 220;
 
+// TavrixUI's Stat Card: a quiet card, the label on top and the number under it; only the mark and the number carry the colour.
 function StatTile({ theme, n, label, colour: c, icon, width }: { theme: PluginTheme; n: number; label: string; colour: string; icon?: string; width: number | undefined }) {
   const lit = n > 0;
+  const surfaces = cardSurfaces(theme);
   return (
-    <View accessibilityLabel={`${n} ${label}`} style={{ width, minWidth: width === undefined ? TILE_MIN : undefined, paddingHorizontal: SPACING[3], paddingVertical: SPACING[2], borderRadius: RADIUS.lg, borderWidth: 1, borderColor: lit ? tint(c, "55") : theme.colors.border, backgroundColor: lit ? tint(c, "14") : theme.colors.surface1, gap: SPACING[0.5] }}>
+    <View accessibilityLabel={`${n} ${label}`} style={{ width, minWidth: width === undefined ? TILE_MIN : undefined, paddingHorizontal: SPACING[3], paddingTop: 10, paddingBottom: SPACING[3], borderRadius: RADIUS.lg + 2, borderWidth: 1, borderColor: surfaces.edge, backgroundColor: surfaces.face, gap: SPACING[1] }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[1.5] }}>
-        {icon ? <Icon name={icon} size={13} color={lit ? c : theme.colors.foregroundMuted} /> : <View style={{ width: DOT, height: DOT, borderRadius: DOT, backgroundColor: lit ? c : tint(theme.colors.foregroundMuted, "88") }} />}
-        <Text style={[text(theme, "stat"), { color: lit ? c : theme.colors.foreground, fontSize: 22, lineHeight: 26, fontWeight: "600", fontVariant: ["tabular-nums"] }]}>{n}</Text>
+        {icon ? <Icon name={icon} size={13} color={lit ? c : theme.colors.foregroundMuted} /> : <View style={{ width: DOT - 2, height: DOT - 2, borderRadius: DOT, backgroundColor: lit ? c : tint(theme.colors.foregroundMuted, "88") }} />}
+        <Text style={[text(theme, "label"), { flexShrink: 1 }]} numberOfLines={1}>
+          {label}
+        </Text>
       </View>
-      <Text style={text(theme, "label")} numberOfLines={1}>
-        {label}
-      </Text>
+      <Text style={[text(theme, "stat"), { color: lit ? c : theme.colors.foreground, fontSize: 24, lineHeight: 30, fontWeight: "500", letterSpacing: -0.24, fontVariant: ["tabular-nums"] }]}>{n}</Text>
     </View>
   );
 }

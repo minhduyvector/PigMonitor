@@ -8,9 +8,9 @@ import type { Status } from "../../shared/piggery/view.ts";
 import { Chip } from "../kit/badge.tsx";
 import { paint, statusColour, usePalette } from "../piggery/palette.tsx";
 import { AvatarStack, RoleAvatar } from "../piggery/role.tsx";
-import { STATUS_WORD, StatusDot, StatusWord } from "../piggery/status.tsx";
+import { STATUS_WORD, StatusDot, StatusPill } from "../piggery/status.tsx";
 import { hovered, PressRow } from "../kit/press.tsx";
-import { AVATAR_LG, ICON_SIZE, RADIUS, ROW_CHAT, ROW_MIN, SPACING, text, tint } from "../kit/theme.ts";
+import { AVATAR_LG, cardSurfaces, ICON_SIZE, ink, RADIUS, ROW_CHAT, ROW_MIN, SPACING, text, tint } from "../kit/theme.ts";
 import { TreeGuides, treeIndent, treeSpotsOf, type TreeSpot } from "../kit/tree.tsx";
 import { NotifyHint } from "../settings/notify.tsx";
 import type { ProjectActions } from "./project.tsx";
@@ -25,9 +25,11 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "gone", label: "Ended" },
 ];
 
+// TavrixUI's Text Field: the face colour with a hairline edge, so it reads as a field on any surface.
 function SearchBox({ theme, value, onChange }: { theme: PluginTheme; value: string; onChange: (value: string) => void }) {
+  const surfaces = cardSurfaces(theme);
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[2], paddingHorizontal: 10, height: 34, borderRadius: 17, backgroundColor: theme.colors.surface1, borderWidth: 1, borderColor: theme.colors.border }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[2], paddingHorizontal: 10, height: 34, borderRadius: RADIUS.lg, backgroundColor: surfaces.face, borderWidth: 1, borderColor: theme.colors.border }}>
       <Icon name="Search" size={ICON_SIZE.sm} color={theme.colors.foregroundMuted} />
       <TextInput
         value={value}
@@ -69,6 +71,8 @@ function ConversationRow({ theme, item, spot, selected, now, onPress }: { theme:
   const dim = row.dim === true || row.status === "gone";
   const busy = !dim && (row.status === "working" || row.status === "waiting");
   const colour = dim ? theme.colors.foregroundMuted : paint(palette, row.role, row.id);
+  const surfaces = cardSurfaces(theme);
+  // Like TavrixUI's Agent Inbox: rows are calm, the chosen one is a raised card.
   const style = (state: PressableStateCallbackType) => ({
     flexDirection: "row" as const,
     alignItems: "center" as const,
@@ -77,8 +81,10 @@ function ConversationRow({ theme, item, spot, selected, now, onPress }: { theme:
     paddingLeft: treeIndent(spot.depth),
     paddingRight: SPACING[3],
     paddingVertical: SPACING[2],
-    borderRadius: RADIUS.lg,
-    backgroundColor: selected || state.pressed ? theme.colors.surface2 : hovered(state) ? theme.colors.surface1 : "transparent",
+    borderRadius: RADIUS.lg + 2,
+    borderWidth: 1,
+    borderColor: selected ? surfaces.edge : "transparent",
+    backgroundColor: selected ? surfaces.face : state.pressed || hovered(state) ? surfaces.fill : "transparent",
   });
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`${row.name}, ${STATUS_WORD[row.status]}${item.preview ? `, ${item.preview}` : ""}`} style={style}>
@@ -94,12 +100,12 @@ function ConversationRow({ theme, item, spot, selected, now, onPress }: { theme:
           <Text style={[text(theme, "rowTitle", dim ? "foregroundMuted" : "foreground"), { fontWeight: "600", flexShrink: 1, minWidth: 0 }]} numberOfLines={1}>
             {row.name}
           </Text>
-          <Text style={[text(theme, "label"), { color: colour, flexShrink: 0 }]} numberOfLines={1}>
+          <Text style={[text(theme, "label"), { color: ink(theme, colour), flexShrink: 0 }]} numberOfLines={1}>
             {row.role ?? "solo"}
           </Text>
           {row.gate ? <Icon name="DoorOpen" size={11} color={theme.colors.foregroundMuted} /> : null}
           <View style={{ flex: 1 }} />
-          <StatusWord theme={theme} status={row.status} dim={dim} />
+          <StatusPill theme={theme} status={row.status} word={STATUS_WORD[row.status]} dim={dim} />
           {item.at !== undefined ? (
             <Text style={[text(theme, "label"), { fontVariant: ["tabular-nums"], flexShrink: 0, color: row.unacked > 0 ? theme.colors.accent : theme.colors.foregroundMuted }]}>{ageShort(item.at, now)}</Text>
           ) : null}
@@ -197,7 +203,7 @@ function ProjectHead({ theme, project, collapsed, actions, onToggle }: { theme: 
         accessibilityRole="button"
         accessibilityState={{ expanded: !collapsed }}
         accessibilityLabel={`${collapsed ? "Expand" : "Collapse"} ${project.name}, ${project.label}`}
-        style={(state) => ({ flexDirection: "row", alignItems: "center", gap: SPACING[1.5], minHeight: 32, paddingLeft: SPACING[1.5], paddingRight: SPACING[1], borderRadius: RADIUS.md, backgroundColor: state.pressed ? theme.colors.surface2 : theme.colors.surface1 })}
+        style={(state) => ({ flexDirection: "row", alignItems: "center", gap: SPACING[1.5], minHeight: 32, paddingLeft: SPACING[1.5], paddingRight: SPACING[1], borderRadius: RADIUS.md, backgroundColor: state.pressed ? theme.colors.surface2 : cardSurfaces(theme).fill })}
       >
         {(state) => (
           <>

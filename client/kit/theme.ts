@@ -8,7 +8,7 @@ const FONT_SIZE = { code: 12, sm: 12, section: 13, base: 14, lg: 16 } as const;
 
 export const ICON_SIZE = { sm: 14, md: 16 } as const;
 
-export const RADIUS = { md: 6, lg: 8 } as const;
+export const RADIUS = { sm: 5, md: 6, lg: 8 } as const;
 
 export const ROW_MIN = 44;
 
@@ -76,6 +76,24 @@ export function hostColours(theme: PluginTheme) {
     foregroundExtraMuted: mix(theme.colors.foregroundMuted, theme.colors.surface0, 0.3),
     borderAccent: mix(theme.colors.border, theme.colors.foreground, 0.04),
   };
+}
+
+function isDark(theme: PluginTheme): boolean {
+  const c = channels(theme.colors.surface0);
+  return c ? c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114 < 128 : true;
+}
+
+// Text in a palette colour on its own soft tint: the default palette is pastel, made for dark, so on light it is drawn deeper to stay readable.
+export function ink(theme: PluginTheme, colour: string): string {
+  return isDark(theme) ? colour : mix(colour, theme.colors.foreground, 0.45);
+}
+
+// A card as a raised face on a recessed tray, like TavrixUI's Agent Crew: the tray holds the card's footer.
+export function cardSurfaces(theme: PluginTheme) {
+  const { surface0, surface2, foreground } = theme.colors;
+  return isDark(theme)
+    ? { tray: surface0, face: surface2, edge: tint(foreground, "14"), fill: tint(foreground, "12") }
+    : { tray: surface2, face: surface0, edge: tint(foreground, "12"), fill: tint(foreground, "0f") };
 }
 
 export const CONTENT_FONT = 15;

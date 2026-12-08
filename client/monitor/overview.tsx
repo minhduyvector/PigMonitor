@@ -14,7 +14,7 @@ import { paint, teamColour, usePalette } from "../piggery/palette.tsx";
 import { PressRow } from "../kit/press.tsx";
 import type { Columns } from "../piggery/row-layout.ts";
 import { Rows } from "../kit/rows.tsx";
-import { CARD_RADIUS, ICON_SIZE, ROW_ONE, SPACING, text, tint } from "../kit/theme.ts";
+import { CARD_RADIUS, cardSurfaces, ICON_SIZE, ROW_ONE, SPACING, text, tint } from "../kit/theme.ts";
 import { Axis, ChartLegend, currentWordFits, Grid, type Group, groupsOfView, LABEL_W, LABEL_W_NARROW, LaneHead, lastSibling, MIN_TICK_PX, NOW_PAD, type Scale, TimeSlider, Track, TrackLabel, WINDOWS } from "./overview-chart.tsx";
 
 export interface Handlers {
@@ -200,7 +200,7 @@ function Activity({ theme, events, index }: { theme: PluginTheme; events: EventR
         </View>
         <View style={{ flex: 1, height: 1, backgroundColor: theme.colors.border }} />
       </View>
-      <View style={{ borderRadius: 14, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1, overflow: "hidden" }}>
+      <View style={{ borderRadius: CARD_RADIUS, borderWidth: 1, borderColor: cardSurfaces(theme).edge, backgroundColor: cardSurfaces(theme).face, overflow: "hidden" }}>
       <View>
         <Rows theme={theme} bare>
           {shown.map((e, i) => (

@@ -3,7 +3,7 @@ import { Text, View } from "react-native";
 import type { Piece } from "../../shared/piggery/segments.ts";
 import type { Status } from "../../shared/piggery/view.ts";
 import { statusColour, usePalette, type Palette } from "../piggery/palette.tsx";
-import { SPACING, text, tint } from "../kit/theme.ts";
+import { ink, SPACING, text, tint } from "../kit/theme.ts";
 
 const PAST_WORD_MIN = 64;
 
@@ -12,7 +12,8 @@ const STATE_WORDS: Record<Status, string> = { working: "working", waiting: "wait
 export function barColours(theme: PluginTheme, palette: Palette, status: Status, own: string): { fill: string; ink: string; border: string } {
   const c = statusColour(palette, status);
   if (status === "idle") return { fill: tint(own, "2a"), ink: theme.colors.foreground, border: tint(own, "88") };
-  return { fill: c, ink: theme.colors.surface0, border: c };
+  // TavrixUI's Agent Lanes: a soft fill, the text and edge in the state's colour.
+  return { fill: tint(c, "2e"), ink: ink(theme, c), border: tint(c, "77") };
 }
 
 export function PastSegments({ theme, pieces, xOf, until, top, height, own }: { theme: PluginTheme; pieces: Piece[]; xOf: (t: number) => number; until: number; top: number; height: number; own: string }) {

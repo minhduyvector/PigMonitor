@@ -71,3 +71,20 @@ export function graphOf(rows: Row[], tree: Tree): Node[] {
   }
   return roots;
 }
+
+export interface Seen {
+  task?: string;
+  unacked: number;
+}
+
+// Who was handed something since the last view: a new task or more unread mail. The first sighting of an agent is no handoff.
+export function handoffsIn(seen: Map<string, Seen>, view: PigView): string[] {
+  const out: string[] = [];
+  for (const { row } of itemsOf(view)) {
+    const now: Seen = { task: view.details[row.id]?.task?.title, unacked: row.unacked };
+    const before = seen.get(row.id);
+    if (before && ((now.task !== undefined && now.task !== before.task) || now.unacked > before.unacked)) out.push(row.id);
+    seen.set(row.id, now);
+  }
+  return out;
+}

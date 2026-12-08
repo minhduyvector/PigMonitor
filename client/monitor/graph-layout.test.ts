@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Block, Dir, Kind, Row, View } from "../../shared/piggery/view.ts";
-import { graphOf, itemsIn, type Node, treeOf } from "./graph-layout.ts";
+import { graphOf, handoffsIn, itemsIn, type Node, treeOf } from "./graph-layout.ts";
 
 function row(id: string, depth: number, kind: Kind = "member"): Row {
   return { kind, id, depth, name: id, state: "idle", state_text: "idle", status: "idle", unacked: 0 };
@@ -55,4 +55,14 @@ test("a shown row hangs from its nearest shown ancestor, or from the team when n
   const tree = treeOf(view({ all: [dir("/a", [{ rows: [lead, mid, worker, peer] }])] }));
   assert.deepEqual(ids(graphOf([lead, worker, peer], tree)), [["lead", ["worker"], ["peer"]]]);
   assert.deepEqual(ids(graphOf([worker, peer, row("stranger", 1)], tree)), [["worker"], ["peer"], ["stranger"]]);
+});
+
+test("an agent is handed something when its task changes or its unread mail grows, never on first sight", () => {
+  const rows = [row("a", 0), row("b", 0), row("c", 0)];
+  const pig = (unacked: number[], tasks: (string | undefined)[]) =>
+    ({ ...view({ board: [dir("/a", [{ rows: rows.map((r, i) => ({ ...r, unacked: unacked[i] })) }])] }), details: Object.fromEntries(tasks.flatMap((t, i) => (t ? [[rows[i].id, { kind: "participant", title: "", facts: [], task: { title: t, from: "" } }]] : []))) }) as View;
+  const seen = new Map();
+  assert.deepEqual(handoffsIn(seen, pig([1, 0, 0], ["fix", undefined, undefined])), []);
+  assert.deepEqual(handoffsIn(seen, pig([1, 2, 0], ["fix", "review", undefined])), ["b"]);
+  assert.deepEqual(handoffsIn(seen, pig([0, 2, 0], ["ship", "review", undefined])), ["a"]);
 });

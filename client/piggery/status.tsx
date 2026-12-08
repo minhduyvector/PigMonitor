@@ -2,16 +2,20 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useEffect, useRef } from "react";
 import { Animated, Easing, Text, View } from "react-native";
 import type { Status } from "../../shared/piggery/view.ts";
-import { SPACING, text, tint } from "../kit/theme.ts";
+import { Spinner, useReducedMotion } from "../kit/motion.tsx";
+import { BADGE_HEIGHT } from "../kit/pill.tsx";
+import { ink, RADIUS, text, tint } from "../kit/theme.ts";
 import { statusColour, usePalette } from "./palette.tsx";
 
+// TavrixUI's status Badge: a soft tone, a spinner while the agent works and a dot that pulses while it waits.
 export function StatusPill({ theme, status, word, dim }: { theme: PluginTheme; status: Status; word: string; dim?: boolean }) {
   const c = statusColour(usePalette(theme), status, dim);
+  const opacity = usePulse(status === "waiting" && !dim);
   const plain = word.replace(/^[^\p{L}]+/u, "");
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[1.5], paddingHorizontal: SPACING[2], height: 22, borderRadius: 11, backgroundColor: tint(c, "16"), borderWidth: 1, borderColor: tint(c, "44") }} accessibilityLabel={word}>
-      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c }} />
-      <Text style={[text(theme, "label"), { color: c, lineHeight: 14 }]} numberOfLines={1}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingLeft: 6, paddingRight: 7, height: BADGE_HEIGHT, borderRadius: RADIUS.sm, backgroundColor: tint(c, status === "idle" || status === "gone" ? "1a" : "24") }} accessibilityLabel={word}>
+      {status === "working" && !dim ? <Spinner colour={c} /> : <Animated.View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c, opacity }} />}
+      <Text style={[text(theme, "label"), { color: ink(theme, c), lineHeight: 16, fontWeight: "500" }]} numberOfLines={1}>
         {plain}
       </Text>
     </View>
@@ -20,8 +24,10 @@ export function StatusPill({ theme, status, word, dim }: { theme: PluginTheme; s
 
 export const STATUS_WORD: Record<Status, string> = { working: "working", waiting: "waiting", idle: "idle", gone: "ended" };
 
-function usePulse(on: boolean): Animated.Value {
+function usePulse(want: boolean): Animated.Value {
   const opacity = useRef(new Animated.Value(1)).current;
+  const reduced = useReducedMotion();
+  const on = want && !reduced;
   useEffect(() => {
     if (!on) {
       opacity.setValue(1);

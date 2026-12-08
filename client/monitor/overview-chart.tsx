@@ -12,7 +12,8 @@ import { Pill } from "../kit/pill.tsx";
 import { AvatarStack, RoleAvatar, RolePill } from "../piggery/role.tsx";
 import { paint, statusColour, teamColour, usePalette } from "../piggery/palette.tsx";
 import { PressRow } from "../kit/press.tsx";
-import { DOT, ICON_SIZE, SPACING, text, tint } from "../kit/theme.ts";
+import { DOT, ICON_SIZE, RADIUS, SPACING, text, tint } from "../kit/theme.ts";
+import { StatusPill } from "../piggery/status.tsx";
 
 interface Member {
   row: Row;
@@ -117,10 +118,10 @@ export function Axis({ theme, scale, tick }: { theme: PluginTheme; scale: Scale;
         </View>
       ))}
       <View style={{ position: "absolute", left: scale.width, top: 0, bottom: 0, alignItems: "center", width: 0 }}>
-        <View style={{ position: "absolute", top: SPACING[1.5], paddingHorizontal: SPACING[2], height: 20, borderRadius: 10, backgroundColor: theme.colors.accent, justifyContent: "center" }}>
-          <Text style={{ color: theme.colors.accentForeground, fontWeight: "700", fontSize: 11, lineHeight: 13 }}>now</Text>
+        <View style={{ position: "absolute", top: SPACING[1.5] + 1, paddingHorizontal: 6, height: 18, borderRadius: RADIUS.sm, backgroundColor: tint(theme.colors.accent, "2e"), justifyContent: "center" }}>
+          <Text style={{ color: theme.colors.accent, fontWeight: "600", fontSize: 11, lineHeight: 14 }}>now</Text>
         </View>
-        <View style={{ position: "absolute", top: SPACING[1.5] + 20, bottom: 0, width: 2, backgroundColor: theme.colors.accent }} />
+        <View style={{ position: "absolute", top: SPACING[1.5] + 20, bottom: 0, width: 2, backgroundColor: tint(theme.colors.accent, "aa") }} />
       </View>
     </View>
   );
@@ -176,8 +177,9 @@ export function Track({ theme, member, segments, scale, events, onPress }: { the
       {!gone ? (
         <>
           <View style={{ position: "absolute", left: stateLeft, width: stateW, top, height: BAR_H, borderRadius: 6, backgroundColor: colours.fill, borderWidth: 1, borderColor: colours.border, overflow: "hidden", justifyContent: "center", paddingHorizontal: inside ? SPACING[2] : 0 }}>
+            {row.status === "working" || row.status === "waiting" ? <View style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 2, backgroundColor: colours.ink }} /> : null}
             {inside ? (
-              <Text style={[text(theme, "label"), { color: colours.ink, fontWeight: "700", lineHeight: 16 }]} numberOfLines={1}>
+              <Text style={[text(theme, "label"), { color: colours.ink, fontWeight: "600", lineHeight: 16 }]} numberOfLines={1}>
                 {word}
                 {sinceText ? <Text style={{ fontWeight: "500", opacity: 0.9 }}>{`  ${sinceText}`}</Text> : null}
                 {doing && stateW >= DOING_MIN ? <Text style={{ fontWeight: "400", opacity: 0.85 }}>{`   ${doing}`}</Text> : null}
@@ -251,22 +253,12 @@ export function TrackLabel({ theme, member, narrow, last, stateHere, onPress }: 
         {narrow && !stateHere ? null : (
           <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[1.5] }}>
             {narrow ? null : <RolePill theme={theme} role={row.role} id={row.id} />}
-            {row.ctx && !narrow ? <Text style={[text(theme, "label"), { fontVariant: ["tabular-nums"], flexShrink: 1 }]} numberOfLines={1}>{row.ctx}</Text> : null}
-            {stateHere ? (
-              <Text style={[text(theme, "label"), { color: status, fontWeight: "700", flexShrink: 0 }]} numberOfLines={1}>
-                {stateWords(row).word}
-                {row.since ? <Text style={{ fontWeight: "500", color: theme.colors.foregroundMuted }}>{` ${row.since}`}</Text> : null}
-              </Text>
-            ) : null}
+            {row.ctx && !narrow && !stateHere ? <Text style={[text(theme, "label"), { fontVariant: ["tabular-nums"], flexShrink: 1 }]} numberOfLines={1}>{row.ctx}</Text> : null}
+            {stateHere ? <StatusPill theme={theme} status={row.status} word={row.since ? `${stateWords(row).word} ${row.since}` : stateWords(row).word} /> : null}
           </View>
         )}
       </View>
-      {row.unacked > 0 ? (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: SPACING[1.5], height: 20, borderRadius: 10, backgroundColor: tint(palette.mail, "1f") }}>
-          <Icon name="Mail" size={11} color={palette.mail} />
-          <Text style={[text(theme, "label"), { color: palette.mail, fontVariant: ["tabular-nums"], fontWeight: "600" }]}>{row.unacked}</Text>
-        </View>
-      ) : null}
+      {row.unacked > 0 ? <Pill theme={theme} label={String(row.unacked)} icon="Mail" colour={palette.mail} filled /> : null}
     </PressRow>
   );
 }
@@ -335,8 +327,8 @@ export function ChartLegend({ theme }: { theme: PluginTheme }) {
   );
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACING[4], rowGap: SPACING[2] }}>
-      {bar(palette.working, "working")}
-      {bar(palette.waiting, "waiting")}
+      {bar(barColours(theme, palette, "working", palette.working).fill, "working", barColours(theme, palette, "working", palette.working).border)}
+      {bar(barColours(theme, palette, "waiting", palette.waiting).fill, "waiting", barColours(theme, palette, "waiting", palette.waiting).border)}
       {bar(tint(theme.colors.accent, "2a"), "idle, in the agent's colour", tint(theme.colors.accent, "88"))}
       {mark(tint(theme.colors.accent, "99"), "alive", "line")}
       {mark(palette.waiting, "last turn ended", "tick")}

@@ -3,7 +3,7 @@ import { Icon } from "@getpaseo/plugin/client/react-native";
 import { useState } from "react";
 import { Image, Text, View } from "react-native";
 import { useAvatarPicture } from "./avatar-pictures.ts";
-import { ICON_SIZE, tint } from "./theme.ts";
+import { ICON_SIZE, ink, tint } from "./theme.ts";
 
 export const AVATAR = 28;
 export const AVATAR_SM = 20;
@@ -28,9 +28,9 @@ export function Avatar({ theme, name, colour, size = AVATAR, icon, imageId, imag
       {picture ? (
         <Image source={{ uri: picture }} resizeMode="cover" onError={() => setBroken(picture)} style={{ width: inner, height: inner, borderRadius: inner / 2, opacity: dim ? 0.45 : 1 }} />
       ) : icon ? (
-        <Icon name={icon} size={big ? ICON_SIZE.sm : 11} color={c} />
+        <Icon name={icon} size={big ? ICON_SIZE.sm : 11} color={ink(theme, c)} />
       ) : (
-        <Text style={{ fontSize: big ? 11 : 9, lineHeight: big ? 13 : 11, fontWeight: "600", color: c }}>{initials(name)}</Text>
+        <Text style={{ fontSize: big ? 11 : 9, lineHeight: big ? 13 : 11, fontWeight: "600", color: ink(theme, c) }}>{initials(name)}</Text>
       )}
     </View>
   );
