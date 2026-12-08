@@ -39,7 +39,8 @@ export class EventTimes {
   }
 
   async stamp(doc: Record<string, unknown>): Promise<void> {
-    const events = Array.isArray(doc.events) ? (doc.events as ViewEvent[]) : [];
+    if (!Array.isArray(doc.events)) doc.events = [];
+    const events = doc.events as ViewEvent[];
     const keys = events.map(keyOf);
     if (keys.some((key) => !this.known.has(key))) {
       const logged = await this.readLog();
