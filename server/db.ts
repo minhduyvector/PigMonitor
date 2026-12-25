@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { MailFilter, MailMessage, MailPage, MailTeam } from "../shared/piggery/mail.ts";
 import type { ParticipantRecord } from "../shared/chat/chat-route.ts";
+import type { Standing } from "../shared/piggery/stall.ts";
 import type { KnownSession } from "./links.ts";
 import { piggeryHome } from "./piggery.ts";
 import { messageOf } from "../shared/errors.ts";
@@ -31,6 +32,13 @@ const TeammateRow = z.object({ id: text, name: text, role: text });
 
 const KnownSessionRow = z.object({ id: text, ref: maybeText, transcript: maybeText });
 const PlaceRow = z.object({ dir: text });
+const OpenTeamRow = z.object({ id: text, name: text, gate_id: maybeText });
+const MemberRow = z.object({ id: text, name: text, role: maybeText, team_id: maybeText, state: text, state_since: z.number(), reports_to: maybeText, stopped: z.number() });
+const LastMailRow = z.object({ seq: z.number(), created_at: z.number() });
+const BodyRow = z.object({ body: text });
+
+const BUSY = new Set(["requested", "starting", "working", "awaiting_permission"]);
+const MAX_TASK = 80;
 
 function rowsOf<T>(schema: z.ZodType<T>, rows: unknown[]): T[] {
   return rows.map((row) => schema.parse(row));
@@ -166,6 +174,37 @@ export class PiggeryDb {
       ids[r.name] = r.id;
     }
     return { roles, ids };
+  }
+
+  // Where each open team stands. A taskforce is left out: piggery itself tells its caller when it is idle.
+  standings(file: string): Standing[] {
+    if (!existsSync(file)) return [];
+    const db = this.open(file);
+    // stopped: someone ended this run on purpose, or it never started and its lead was told so; it owes nothing. A process that ended by itself has only `exited`.
+    const members = db.prepare(`SELECT p.id, p.name, p.role, p.team_id, p.state, p.state_since, p.reports_to,
+      EXISTS (SELECT 1 FROM events e WHERE e.participant = p.id AND e.type IN ('stopped', 'spawn_failed') AND e.run_id = p.run_id) AS stopped
+      FROM participants p WHERE p.left_at IS NULL AND (p.team_id = ?1 OR p.team_id IN
+        (SELECT id FROM teams WHERE closed_at IS NULL AND parent_id IN (SELECT id FROM participants WHERE team_id = ?1)))`);
+    const last = db.prepare(`SELECT seq, created_at FROM messages WHERE from_id = ? AND to_id = ? AND held_reason IS NULL
+      AND COALESCE(kind, '') <> 'note' ORDER BY seq DESC LIMIT 1`);
+    const task = db.prepare("SELECT body FROM messages WHERE to_id = ? AND op = 'assign' AND held_reason IS NULL ORDER BY seq DESC LIMIT 1");
+    const lastMail = (from: string, to: string) => rowsOf(LastMailRow, last.all(from, to))[0];
+    return rowsOf(OpenTeamRow, db.prepare("SELECT id, name, gate_id FROM teams WHERE closed_at IS NULL AND parent_id IS NULL").all()).map((team) => {
+      const all = rowsOf(MemberRow, members.all(team.id));
+      const gate = all.find((m) => m.id === team.gate_id && m.state !== "gone");
+      const standing: Standing = { team: team.id, name: team.name, busy: all.some((m) => BUSY.has(m.state)), quietSince: Math.max(0, ...all.map((m) => m.state_since)), word: 0, owing: [], ...(gate ? { gate: { id: gate.id, name: gate.name } } : {}) };
+      for (const m of all) {
+        if (m.team_id !== team.id || m.id === team.gate_id || m.reports_to === null) continue;
+        const word = lastMail(m.id, m.reports_to);
+        const asked = lastMail(m.reports_to, m.id);
+        standing.word = Math.max(standing.word, word?.seq ?? 0);
+        if (m.stopped === 1 || asked === undefined || asked.seq < (word?.seq ?? 0)) continue;
+        standing.quietSince = Math.max(standing.quietSince, asked.created_at);
+        const title = (rowsOf(BodyRow, task.all(m.id))[0]?.body ?? "").trim().split("\n")[0];
+        standing.owing.push({ id: m.id, name: m.name, role: m.role ?? "member", task: title.length > MAX_TASK ? `${title.slice(0, MAX_TASK - 1)}…` : title, mail: asked.seq });
+      }
+      return standing;
+    });
   }
 
   private query(db: DatabaseSync, filter: MailFilter): MailResult {
