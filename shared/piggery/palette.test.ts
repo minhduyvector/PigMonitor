@@ -1,23 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_PALETTE, DEFAULT_TEAM_HUES, exportPalette, importPalette, mergePalette, resetPalette, resetPaletteValue, setPaletteValue, teamHuesOf, valueError, withAlpha } from "./palette.ts";
+import { DEFAULT_PALETTE, exportPalette, importPalette, mergePalette, resetPalette, resetPaletteValue, setPaletteValue, valueError, withAlpha } from "./palette.ts";
 
-test("the defaults are the deepened Nord palette", () => {
-  assert.deepEqual(DEFAULT_PALETTE, {
-    working: "#9dc17d",
-    waiting: "#f4c96e",
-    idle: "foregroundMuted",
-    gone: "#e66c7a",
-    supervisor: "#bc89b3",
-    lead: "#76a2cd",
-    peer: "#80bfbe",
-    executor: "#e07d5e",
-    advisor: "#d6deed",
-    mail: "#bc89b3",
-    mailHeld: "#e07d5e",
-    team: "#74c3d9",
-    teamHues: "#f4c96e, #e07d5e, #e66c7a, #9dc17d, #bc89b3, #74c3d9, #76a2cd, #80bfbe",
-  });
+test("the defaults colour states and roles, and nothing else", () => {
+  assert.deepEqual(Object.keys(DEFAULT_PALETTE), ["working", "waiting", "idle", "gone", "supervisor", "lead", "peer", "executor", "advisor", "mail"]);
+  for (const [key, value] of Object.entries(DEFAULT_PALETTE)) assert.equal(valueError(key as keyof typeof DEFAULT_PALETTE, value), null, key);
 });
 
 test("hex in three forms and theme tokens are accepted, anything else is rejected", () => {
@@ -43,17 +30,12 @@ test("setting refuses invalid values, and a value equal to its default or a rese
   assert.deepEqual(resetPalette(), {});
 });
 
-test("team hues take one to eight hex colours, and an invalid list falls back to the built-in eight", () => {
-  assert.deepEqual(teamHuesOf(mergePalette({ teamHues: "#111, #222222" })), ["#111", "#222222"]);
-  assert.equal(valueError("teamHues", "#111"), null);
-  assert.notEqual(valueError("teamHues", " , "), null);
-  assert.notEqual(valueError("teamHues", Array(9).fill("#111").join(",")), null);
-  assert.notEqual(valueError("teamHues", "#111, accent"), null);
-  assert.deepEqual(teamHuesOf({ ...DEFAULT_PALETTE, teamHues: "#111, nope" }), DEFAULT_TEAM_HUES);
+test("a palette copied from an older version is read without the keys that are gone", () => {
+  assert.deepEqual(importPalette('{"working":"#00ff00","mailHeld":"#e07d5e","team":"#74c3d9","teamHues":"#111, #222"}'), { ok: true, overrides: { working: "#00ff00" } });
 });
 
 test("an exported palette imports back to the same colours, and bad JSON is refused", () => {
-  const overrides = { working: "#00ff00", teamHues: "#111, #222" };
+  const overrides = { working: "#00ff00", lead: "#123456" };
   const back = importPalette(exportPalette(overrides));
   if (!back.ok) return assert.fail(back.error);
   assert.deepEqual(mergePalette(back.overrides), mergePalette(overrides));

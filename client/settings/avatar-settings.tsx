@@ -1,6 +1,6 @@
 import { settingsRpc, type PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type SettingsState } from "@getpaseo/plugin/client";
-import { useToast } from "@getpaseo/plugin/client/react-native";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { AVATAR_GROUPS, AvatarSettings, DEFAULT_AVATAR_SETTINGS, MAX_AVATAR_IMAGES, addAvatarImage, avatarPeopleOf, groupByRole, imageInUse, pickAvatar, removeAvatarImage, type AvatarGroupKey, type AvatarMode, type AvatarPerson } from "../../shared/piggery/avatar.ts";
@@ -11,7 +11,7 @@ import { Button } from "../kit/button.tsx";
 import { Pill } from "../kit/pill.tsx";
 import { QUIET_MS, usePoll } from "../kit/poll.ts";
 import { SectionTitle } from "../kit/section.tsx";
-import { TabBar } from "../kit/tab-bar.tsx";
+import { Segment } from "../kit/field.tsx";
 import { RADIUS, SPACING, text } from "../kit/theme.ts";
 import { useSettledAvatars } from "../piggery/avatars.tsx";
 import { resolvePalette, useStoredPalette } from "../piggery/palette.tsx";
@@ -30,9 +30,14 @@ const MODES: { id: AvatarMode; label: string }[] = [
 ];
 
 const MODE_HINTS: Record<AvatarMode, string> = {
-  auto: "Everyone gets a picture from their role's library by itself, solo sessions from Solo, newcomers at once. In a team each picture is used once per role while any is free; after that the least-used ones are shared. Live teams come first. Only a role with no pictures shows initials.",
+  auto: "Everyone gets a picture from their role's library by itself, solo sessions from Solo, newcomers at once. In a team each picture is used once per role while any is free; after that the least-used ones are shared. Live teams come first.",
   manual: "You pick each person's picture. A role with one picture gives it to everyone; a role with several lists its people under its pictures, and a picture can be shared.",
 };
+
+const STAND_INS: { id: "pictures" | "initials"; label: string }[] = [
+  { id: "pictures", label: "Built-in pictures" },
+  { id: "initials", label: "Initials" },
+];
 
 const HINT = "Square 1:1. Keep the subject centred with about 15% margin on each side, because the circle cuts the corners. At least 128 px, 512 px or larger recommended. PNG, JPEG or WebP up to 5 MB.";
 
@@ -184,11 +189,12 @@ export function AvatarSettingsSection({ theme }: { theme: PluginTheme }) {
   };
   const pick = (personId: string, imageId: string | null) =>
     void commit((current) => pickAvatar(current, personId, imageId)).then((saved) => saved === false && toast.error("Could not save the pick. Try again."));
+  const standIn = values.builtIn ? "their built-in picture" : "their initials";
   const deleteConsequence = (role: AvatarGroupKey) => {
     const left = values.libraries[role].images.length - 1;
-    if (!manual) return left === 0 ? "They show their initials." : `They get another ${ROLE_TITLES[role]} picture, a free one if any is left.`;
-    if (left >= 2) return "They show their initials until you pick another picture for them.";
-    return left === 1 ? `They get the remaining ${ROLE_TITLES[role]} picture.` : "They show their initials.";
+    if (!manual) return left === 0 ? `They show ${standIn}.` : `They get another ${ROLE_TITLES[role]} picture, a free one if any is left.`;
+    if (left >= 2) return `They show ${standIn} until you pick another picture for them.`;
+    return left === 1 ? `They get the remaining ${ROLE_TITLES[role]} picture.` : `They show ${standIn}.`;
   };
   const addPasted = async (role: AvatarGroupKey) => {
     if (!paste.pasted) return;
@@ -203,8 +209,12 @@ export function AvatarSettingsSection({ theme }: { theme: PluginTheme }) {
       <View style={{ marginHorizontal: -SPACING[4] }}>
         <SectionTitle theme={theme} icon="SmilePlus" title="Avatars" />
       </View>
-      <TabBar theme={theme} tabs={MODES} active={values.mode} onPick={(mode) => mode !== values.mode && void commit((current) => ({ ...current, mode })).then((saved) => (saved === false ? toast.error("Could not save the avatars. Try again.") : toast.show(mode === "auto" ? "Avatars picked automatically" : "Avatars picked by hand")))} />
+      <Segment theme={theme} label="How pictures are given out" options={MODES} value={values.mode} onPick={(mode) => mode !== values.mode && void commit((current) => ({ ...current, mode })).then((saved) => (saved === false ? toast.error("Could not save the avatars. Try again.") : toast.show(mode === "auto" ? "Avatars picked automatically" : "Avatars picked by hand")))} />
       <Text style={text(theme, "meta")}>{MODE_HINTS[values.mode]}</Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACING[2] }}>
+        <Text style={text(theme, "rowTitle")}>Whoever has no picture shows</Text>
+        <Segment theme={theme} label="Whoever has no picture shows" options={STAND_INS} value={values.builtIn ? "pictures" : "initials"} onPick={(id) => (id === "pictures") !== values.builtIn && void commit((current) => ({ ...current, builtIn: id === "pictures" })).then((saved) => saved === false && toast.error("Could not save the avatars. Try again."))} />
+      </View>
       <Text style={text(theme, "meta")}>{HINT}</Text>
       <Text style={text(theme, "meta")}>{canEncodeAvatars ? "Add pictures in a role below, drop them onto it, or paste one or several anywhere here and choose their role." : "Upload pictures from Paseo desktop or web. Pictures already in the libraries show here too."}</Text>
       {!listed ? <Text style={text(theme, "meta", known.error ? "statusWarning" : "foregroundMuted")}>{known.error ? `Can't list the team members: ${known.error.message}` : "Reading piggery…"}</Text> : null}
@@ -254,6 +264,7 @@ export function AvatarSettingsSection({ theme }: { theme: PluginTheme }) {
             onDelete={(imageId) => deleteFrom(role, imageId)}
             deleteConsequence={deleteConsequence(role)}
             batch={batches.progress[role]}
+            standIn={values.builtIn ? "built-in pictures" : "initials"}
             onBatch={(items) => batches.run(role, items)}
             onDismissBatch={() => batches.dismiss(role)}
           >

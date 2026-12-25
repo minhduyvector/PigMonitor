@@ -4,10 +4,13 @@ import { TAIL_KINDS } from "./piggery/view.ts";
 import { AgentTimelineSearchPayload } from "./chat/chat-find.ts";
 import { MailFilter, MailPage } from "./piggery/mail.ts";
 import { ParticipantRecord } from "./chat/chat-route.ts";
+import { DEFAULT_ALERTS } from "./piggery/alerts.ts";
+import { Run } from "./piggery/runs.ts";
 import { Transcript } from "./stream/transcript.ts";
 import { UsageReportEntry } from "./stream/usage-schema.ts";
 import { DICTATION_FORMAT, MAX_DICTATION_CHUNKS } from "./chat/speech.ts";
 import { PALETTE_KEYS, type PaletteKey } from "./piggery/palette.ts";
+import { ALL_LEVELS, DiffLine, HARNESSES, HarnessModel, HarnessStatus, LIMIT_KEYS, PinEdit, RolePin, TemplatesPage, TIERS } from "./piggery/templates.ts";
 import { AVATAR_SETTINGS_VERSION, AvatarSettings, migrateAvatarSettings } from "./piggery/avatar.ts";
 
 const Failure = z.object({ ok: z.literal(false), code: z.enum(["missing", "down", "older", "newer", "failed", "nodb", "nolog", "denied"]), error: z.string() });
@@ -17,7 +20,7 @@ const StateSegment = z.object({ state: z.enum(["working", "idle", "waiting", "go
 export const snapshot = defineRpc({
   name: "pigmonitor.snapshot",
   input: z.object({ dir: z.string().optional() }),
-  output: z.union([z.object({ ok: z.literal(true), view: z.record(z.string(), z.unknown()), segments: z.record(z.string(), z.array(StateSegment)).optional(), dir: z.string().optional() }), Failure]),
+  output: z.union([z.object({ ok: z.literal(true), view: z.record(z.string(), z.unknown()), segments: z.record(z.string(), z.array(StateSegment)).optional(), runs: z.record(z.string(), Run).optional(), dir: z.string().optional() }), Failure]),
 });
 
 export const tail = defineRpc({
@@ -236,7 +239,7 @@ export const notifyStatus = defineRpc({
   output: z.union([z.object({ ok: z.literal(true), set: z.boolean() }), Failure]),
 });
 
-export const THINKING_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+export const THINKING_LEVELS = ALL_LEVELS;
 
 export const stepIn = defineRpc({
   name: "pigmonitor.step-in",
@@ -245,6 +248,8 @@ export const stepIn = defineRpc({
     z.object({ verb: z.literal("resume"), id: z.string().min(1) }),
     z.object({ verb: z.literal("model"), id: z.string().min(1), model: z.string().min(1).optional(), thinking: z.enum(THINKING_LEVELS).optional() }),
     z.object({ verb: z.literal("release"), id: z.string().min(1) }),
+    z.object({ verb: z.literal("retry"), id: z.string().min(1) }),
+    z.object({ verb: z.literal("reload"), id: z.string().min(1) }),
   ]),
   output: z.union([z.object({ ok: z.literal(true), said: z.string() }), Failure]),
 });
@@ -255,12 +260,80 @@ export const models = defineRpc({
   output: z.union([z.object({ ok: z.literal(true), models: z.array(z.string()) }), Failure]),
 });
 
+export const templates = defineRpc({
+  name: "pigmonitor.templates",
+  input: z.object({}),
+  output: z.union([TemplatesPage.extend({ ok: z.literal(true) }), Failure]),
+});
+
+export const harnesses = defineRpc({
+  name: "pigmonitor.harnesses",
+  input: z.object({}),
+  output: z.union([z.object({ ok: z.literal(true), harnesses: z.array(HarnessStatus) }), Failure]),
+});
+
+export const harnessModels = defineRpc({
+  name: "pigmonitor.harness-models",
+  input: z.object({ harness: z.enum(HARNESSES), fresh: z.boolean().optional() }),
+  output: z.union([z.object({ ok: z.literal(true), models: z.array(HarnessModel) }), Failure]),
+});
+
+export const rolePinsPreview = defineRpc({
+  name: "pigmonitor.role-pins-preview",
+  input: PinEdit,
+  output: z.union([z.object({ ok: z.literal(true), diff: z.array(DiffLine) }), Failure]),
+});
+
+const Saved = z.object({ ok: z.literal(true), backup: z.string().nullable() });
+
+export const rolePinsSave = defineRpc({
+  name: "pigmonitor.role-pins-save",
+  input: PinEdit,
+  output: z.union([Saved, Failure]),
+});
+
+export const templatePrompt = defineRpc({
+  name: "pigmonitor.template-prompt",
+  input: z.object({ template: z.string().min(1), path: z.string().min(1) }),
+  output: z.union([z.object({ ok: z.literal(true), text: z.string(), hash: z.string() }), Failure]),
+});
+
+export const templatePromptSave = defineRpc({
+  name: "pigmonitor.template-prompt-save",
+  input: z.object({ template: z.string().min(1), path: z.string().min(1), hash: z.string(), text: z.string() }),
+  output: z.union([Saved, Failure]),
+});
+
+export const templateLimitsSave = defineRpc({
+  name: "pigmonitor.template-limits-save",
+  input: z.object({ template: z.string().min(1), limits: z.partialRecord(z.enum(LIMIT_KEYS), z.string().regex(/^(none|[1-9]\d{0,5})$/)) }),
+  output: z.union([Saved, Failure]),
+});
+
+export const templateDuplicate = defineRpc({
+  name: "pigmonitor.template-duplicate",
+  input: z.object({ from: z.string().min(1), name: z.string().min(1) }),
+  output: z.union([z.object({ ok: z.literal(true) }), Failure]),
+});
+
+export const templateCompare = defineRpc({
+  name: "pigmonitor.template-compare",
+  input: z.object({ template: z.string().min(1) }),
+  output: z.union([z.object({ ok: z.literal(true), files: z.array(z.object({ path: z.string(), diff: z.array(DiffLine) })) }), Failure]),
+});
+
+export const tierSettings = defineSettings({
+  id: "pigmonitor-tiers",
+  scope: "host",
+  version: 1,
+  schema: z.object({ tiers: z.partialRecord(z.enum(TIERS), RolePin).optional() }),
+});
 
 export const viewSettings = defineSettings({
   id: "pigmonitor-view",
   scope: "host",
   version: 1,
-  schema: z.object({ teams: z.record(z.string(), z.boolean()).default({}), gone: z.record(z.string(), z.boolean()).default({}), tab: z.enum(["overview", "graph", "board", "mail", "sessions"]).default("overview"), listWidth: z.number().optional(), hidden: z.record(z.string(), z.boolean()).default({}) }),
+  schema: z.object({ teams: z.record(z.string(), z.boolean()).default({}), gone: z.record(z.string(), z.boolean()).default({}), tab: z.enum(["overview", "graph", "board", "mail", "sessions", "templates"]).default("overview"), listWidth: z.number().optional(), hidden: z.record(z.string(), z.boolean()).default({}) }),
 });
 
 export const colourSettings = defineSettings({
@@ -276,6 +349,13 @@ export const avatarSettings = defineSettings({
   version: AVATAR_SETTINGS_VERSION,
   schema: AvatarSettings,
   migrate: migrateAvatarSettings,
+});
+
+export const alertSettings = defineSettings({
+  id: "pigmonitor-alerts",
+  scope: "host",
+  version: 1,
+  schema: z.object({ waiting: z.boolean().default(DEFAULT_ALERTS.waiting), stalled: z.boolean().default(DEFAULT_ALERTS.stalled), failed: z.boolean().default(DEFAULT_ALERTS.failed), settled: z.boolean().default(DEFAULT_ALERTS.settled), reply: z.boolean().default(DEFAULT_ALERTS.reply) }),
 });
 
 export const settings = defineSettings({

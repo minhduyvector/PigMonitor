@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon, Modal } from "@getpaseo/plugin/client/react-native";
+import { Icon, Modal } from "@getpaseo/plugin/client/ui";
 import type { ReactNode } from "react";
 import { Actions, Button, type ButtonTone } from "./button.tsx";
 import { ICON_SIZE } from "./theme.ts";

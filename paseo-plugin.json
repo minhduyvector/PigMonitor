@@ -2,6 +2,6 @@
   "id": "pigmonitor",
   "name": "PigMonitor",
   "description": "Pig-cam for your piggery: catch your pigs working, napping, or squealing for help.",
-  "media": ["docs/media/overview.png", "docs/media/graph.png", "docs/media/sessions.png"],
-  "requirements": { "paseo": ">=0.11.0" }
+  "media": ["docs/media/overview.png", "docs/media/graph.png", "docs/media/sessions.png", "docs/media/templates.png"],
+  "requirements": { "paseo": ">=0.22.4" }
 }

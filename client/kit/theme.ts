@@ -16,17 +16,19 @@ export const ROW_ONE = 36;
 
 export const DOT = 8;
 
-export const SEGMENT = { height: 32, inset: 2, paddingX: 8 } as const;
 
 export const CARD_RADIUS = 12;
 
-export const ORG_CARD = 216;
+export const ORG_CARD = 248;
 
 export const READABLE = 680;
 
 export const KEY_WIDTH = 96;
 
 export type Colour = keyof PluginTheme["colors"];
+
+// On the web "monospace" alone is Courier in some browsers; the system's own code face comes first.
+export const MONO = "document" in globalThis ? "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" : "monospace";
 
 const ROLES = {
   label: { fontSize: FONT_SIZE.sm, lineHeight: 16, fontWeight: "400", colour: "foregroundMuted" },
@@ -35,7 +37,8 @@ const ROLES = {
   stat: { fontSize: 20, lineHeight: 24, fontWeight: "500", colour: "foreground" },
   detailTitle: { fontSize: FONT_SIZE.lg, lineHeight: 22, fontWeight: "500", colour: "foreground" },
   meta: { fontSize: FONT_SIZE.base, lineHeight: 20, fontWeight: "400", colour: "foregroundMuted" },
-  code: { fontSize: FONT_SIZE.code, lineHeight: 18, fontWeight: "400", colour: "foreground", fontFamily: "monospace" },
+  code: { fontSize: FONT_SIZE.code, lineHeight: 18, fontWeight: "400", colour: "foreground", fontFamily: MONO },
+  mono: { fontSize: 11.5, lineHeight: 16, fontWeight: "400", colour: "foregroundMuted", fontFamily: MONO },
 } as const satisfies Record<string, TextStyle & { colour: Colour }>;
 
 type Role = keyof typeof ROLES;
@@ -70,6 +73,36 @@ export function mix(from: string, to: string, amount: number): string {
   return `#${a.map((value, index) => Math.round(value + (b[index] - value) * amount).toString(16).padStart(2, "0")).join("")}`;
 }
 
+function luminance([r, g, b]: [number, number, number]): number {
+  const [x, y, z] = [r, g, b].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * x + 0.7152 * y + 0.0722 * z;
+}
+
+export function contrast(one: string, other: string): number {
+  const a = channels(one);
+  const b = channels(other);
+  if (!a || !b) return 21;
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+const THIN_CONTRAST = 4;
+
+// The accent as a thin line or small words: a theme's accent is made to be a fill, so one too close to the background is drawn nearer the text's colour.
+export function accentInk(theme: PluginTheme): string {
+  const { accent, surface0, foreground } = theme.colors;
+  for (let step = 0; step <= 6; step++) {
+    const c = mix(accent, foreground, step / 10);
+    if (contrast(c, surface0) >= THIN_CONTRAST) return c;
+  }
+  return foreground;
+}
+
+// What reads on a solid fill of `colour`.
+export function onColour(colour: string): string {
+  return contrast(colour, "#101413") >= contrast(colour, "#ffffff") ? "#101413" : "#ffffff";
+}
+
 export function hostColours(theme: PluginTheme) {
   return {
     surface3: mix(theme.colors.surface2, theme.colors.foreground, 0.1),
@@ -78,7 +111,7 @@ export function hostColours(theme: PluginTheme) {
   };
 }
 
-function isDark(theme: PluginTheme): boolean {
+export function isDark(theme: PluginTheme): boolean {
   const c = channels(theme.colors.surface0);
   return c ? c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114 < 128 : true;
 }

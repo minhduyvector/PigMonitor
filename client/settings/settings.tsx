@@ -6,7 +6,7 @@ import { settings } from "../../shared/rpc.ts";
 import { RADIUS, SPACING, text } from "../kit/theme.ts";
 import { AvatarSettingsSection } from "./avatar-settings.tsx";
 import { ColourSettings } from "./colour-settings.tsx";
-import { NotifyHint } from "./notify.tsx";
+import { AlertSettings } from "./notify.tsx";
 
 function Field({ theme, label, hint, value, placeholder, onChange }: { theme: PluginTheme; label: string; hint: string; value: string; placeholder: string; onChange: (value: string) => void }) {
   return (
@@ -54,7 +54,7 @@ export function PigMonitorSettings({ theme }: PluginSurfaceProps) {
       >
         <Text style={text(theme, "meta", changed ? "foreground" : "foregroundMuted")}>{state.saving ? "Saving…" : "Save"}</Text>
       </Pressable>
-      <NotifyHint theme={theme} />
+      <AlertSettings theme={theme} />
       <AvatarSettingsSection theme={theme} />
       <ColourSettings theme={theme} />
     </View>

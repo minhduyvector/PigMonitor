@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { homedir } from "node:os";
+import path from "node:path";
 import { cliUtils, daemonCall } from "./daemon.ts";
 import { resumable, type ParticipantRecord } from "../shared/chat/chat-route.ts";
 import { UsageReportEntry, type UsageReportEntryData } from "../shared/stream/usage-schema.ts";
@@ -47,6 +49,29 @@ export async function resumeInPaseo(participant: ParticipantRecord | undefined):
     if (typeof agentId === "string") return { ok: true, agentId };
   } catch {}
   return { ok: false, code: "failed", error: "paseo import did not print an agent id." };
+}
+
+function pendingIn(inspected: unknown): boolean {
+  const rows = Array.isArray(inspected) ? (inspected as { key?: string; value?: unknown }[]) : null;
+  const pending = rows ? rows.find((r) => r.key === "PendingPermissions")?.value : (inspected as { PendingPermissions?: unknown } | null)?.PendingPermissions;
+  return Array.isArray(pending) ? pending.length > 0 : typeof pending === "string" && pending !== "" && pending !== "[]";
+}
+
+// Whether an agent open in Paseo works in this directory and asks for permission: Paseo then notifies of it by itself. Anything Paseo does not answer counts as no.
+export async function asksInPaseo(cwd: string, run: typeof runPaseo = runPaseo, home = homedir()): Promise<boolean> {
+  const full = (dir: string) => path.resolve(dir.replace(/^~(?=\/|$)/, home));
+  const listed = await run(["ls", "--global"]);
+  if (!listed.ok) return false;
+  try {
+    const here = (JSON.parse(listed.out) as { id?: string; cwd?: string }[]).filter((a) => a.id && a.cwd && full(a.cwd) === full(cwd));
+    const found = await Promise.all(here.map(async (a) => {
+      const r = await run(["inspect", a.id as string]);
+      return r.ok && pendingIn(JSON.parse(r.out));
+    }));
+    return found.includes(true);
+  } catch {
+    return false;
+  }
 }
 
 export async function stopAgent(agentId: string): Promise<{ ok: true } | { ok: false; code: "failed"; error: string }> {

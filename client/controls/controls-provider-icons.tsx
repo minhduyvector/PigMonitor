@@ -1,4 +1,4 @@
-import { Icon } from "@getpaseo/plugin/client/react-native";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { Image, Platform } from "react-native";
 
 const BUILTIN_SVGS: Record<string, string> = {

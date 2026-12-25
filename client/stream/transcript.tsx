@@ -16,8 +16,6 @@ import { messageTextProps } from "./find-anchors.ts";
 import { AVATAR, AVATAR_SM } from "../kit/avatar.tsx";
 import { Panel, Quiet } from "../kit/panel.tsx";
 import { Pill } from "../kit/pill.tsx";
-import { tint } from "../kit/theme.ts";
-import { paint, usePalette } from "../piggery/palette.tsx";
 import { RoleAvatar } from "../piggery/role.tsx";
 import { Notice } from "../piggery/notice.tsx";
 import { SPACING, text } from "../kit/theme.ts";
@@ -44,10 +42,10 @@ function useTranscript(id: string, limit: number, refresh = 0) {
   );
 }
 
-function Header({ theme, who, colour, tags, at, now }: { theme: PluginTheme; who: string; colour: string; tags: ReactNode; at: number | undefined; now: number }) {
+function Header({ theme, who, tags, at, now }: { theme: PluginTheme; who: string; tags: ReactNode; at: number | undefined; now: number }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: SPACING[2], minHeight: AVATAR_SM }}>
-      <Text style={[text(theme, "rowTitle"), { fontWeight: "600", color: colour }]} numberOfLines={1}>
+      <Text style={[text(theme, "rowTitle"), { fontWeight: "600" }]} numberOfLines={1}>
         {who}
       </Text>
       {tags}
@@ -56,28 +54,25 @@ function Header({ theme, who, colour, tags, at, now }: { theme: PluginTheme; who
   );
 }
 
-function Message({ avatar, colour, children }: { avatar: ReactNode; colour: string; children: ReactNode }) {
+function Message({ theme, avatar, children }: { theme: PluginTheme; avatar: ReactNode; children: ReactNode }) {
   return (
     <View style={{ flexDirection: "row", gap: SPACING[3], paddingVertical: SPACING[3] }}>
       <View style={{ width: AVATAR, paddingTop: 1 }}>{avatar}</View>
-      <View style={{ flex: 1, minWidth: 0, gap: SPACING[2], paddingLeft: SPACING[3], borderLeftWidth: 2, borderLeftColor: tint(colour, "55") }}>{children}</View>
+      <View style={{ flex: 1, minWidth: 0, gap: SPACING[2], paddingLeft: SPACING[3], borderLeftWidth: 1, borderLeftColor: theme.colors.border }}>{children}</View>
     </View>
   );
 }
 
 function MailBubble({ theme, mail, at, role, senderId, now }: { theme: PluginTheme; mail: PiggeryStreamItem["source"]; at: number; role: string | undefined; senderId: string | undefined; now: number }) {
-  const palette = usePalette(theme);
   const from = mail.from ?? "mail";
-  const colour = paint(palette, role, from);
   return (
-    <Message colour={colour} avatar={<RoleAvatar theme={theme} name={from} role={role} id={senderId ?? from} />}>
+    <Message theme={theme} avatar={<RoleAvatar theme={theme} name={from} role={role} id={senderId ?? from} />}>
       <Header
         theme={theme}
         who={from}
-        colour={colour}
         tags={
           <>
-            {role ? <Pill theme={theme} label={role} colour={colour} filled /> : null}
+            {role ? <Text style={text(theme, "label")}>{role}</Text> : null}
             <Pill theme={theme} label={mail.ref ? `mail ${mail.ref}` : "mail"} icon="Mail" />
             {mail.to ? <Pill theme={theme} label={`to ${mail.to}`} icon="Send" /> : null}
             {mail.reply ? <Pill theme={theme} label={`re ${mail.reply}`} icon="Reply" /> : null}
@@ -86,7 +81,7 @@ function MailBubble({ theme, mail, at, role, senderId, now }: { theme: PluginThe
         at={at}
         now={now}
       />
-      <Panel theme={theme} tone={colour}>
+      <Panel theme={theme}>
         <View {...messageTextProps}>
           <Markdown theme={theme} source={mail.text} style={{ ...text(theme, "rowTitle"), lineHeight: BODY_LINE }} />
         </View>

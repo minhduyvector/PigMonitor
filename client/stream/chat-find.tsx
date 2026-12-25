@@ -1,6 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/react-native";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Pressable, Text, TextInput, View, type TextStyle } from "react-native";
 import { createChatFindModel, findPattern, searchLoadedItems, type ChatFindFailure, type ChatFindOperations } from "../../shared/chat/chat-find.ts";

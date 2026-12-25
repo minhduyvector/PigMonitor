@@ -4,10 +4,28 @@ All notable changes to PigMonitor are listed here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+- A Templates tab: the harness, model and thinking level of every role in every piggery template. Pick them from the models each harness really has, or set all roles at once with Economy, Balanced and Strongest (the models behind the three are yours to choose). A preview shows the exact lines of `config.yaml` before they are saved; comments and everything else in the file stay, and a file that changed meanwhile is not overwritten. The tab also edits a template's prompts and limits, copies a template under a new name, and compares yours with piggery's own version.
+- What each agent runs on, everywhere: harness, model, and how hard it thinks as a row of bars.
+- A panel beside the Overview and the Graph (over them on a phone) with an agent's task, model and thinking with pickers, context used, live tail, and Stop, Retry, Reload, Resume, Session and Kill.
+- A bar on top of the Overview and the Graph for whoever needs you, with the command it wants to run when the agent is open in Paseo.
+- Notifications from Paseo when an agent needs you, something broke or a team stands still with a task not handed back (its gate is mailed first) or is done, and, when switched on, when a gate answered (Settings → Notifications).
+- Shortcuts, `Mod+Shift+M` for PigMonitor and `Mod+Shift+J` for the next agent that needs you, and Command Center entries for them and for each tab.
+- Built-in pictures for everyone who has none of their own, by role. Settings → Avatars goes back to initials.
+- Activity on the Overview also lists piggery's notices, such as a failed turn or a team that lost its gate.
+
 ### Changed
 
-- A new look after [TavrixUI](https://tavrixui.vercel.app/components), the same on every screen: agent cards, the Graph, the detail dialog, the Overview's bars and the Sessions list are raised cards on a soft tray, with pastel badges and stat tiles, in dark and light. The Graph draws teams as a tree, and cards slide in, status dots pulse and working cards shimmer, as in Agent Crew.
-- Tail the session reads as a trail of steps: each tool call shows its command and the results under it, newest first, so on a phone what the agent is doing now is in view without scrolling. Each page of the detail dialog opens at its top.
+- PigMonitor now requires Paseo 0.22.4 or newer.
+- A new look for every tab. Only a state has a colour now: teams and roles no longer do, and the colours saved for teams are ignored. The Overview has lanes with what is happening now written on them, the Graph a dotted canvas with neutral lines, and the Sessions list the same rows as the rest.
+- The Graph draws teams as a tree, and cards slide in, status dots pulse and working cards shimmer, as in [TavrixUI](https://tavrixui.vercel.app/components)'s Agent Crew.
+- The live tail reads as a trail of steps: each tool call shows its command and the results under it, newest first, so on a phone what the agent is doing now is in view without scrolling.
+
+### Fixed
+
+- The Overview no longer crashes with piggery 0.14.0 when nothing has happened yet.
+- The Sessions list draws no line beside a team member when nobody further down hangs on it.
 
 ## [0.2.1] - 2026-10-12
 

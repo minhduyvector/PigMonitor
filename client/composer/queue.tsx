@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon } from "@getpaseo/plugin/client/react-native";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { Pressable, Text, View } from "react-native";
 import { createQueueDrainer, editQueuedComposerMessage, queueComposerMessage, sendQueuedComposerMessageNow, type QueuedComposerMessage, type QueueWriter } from "./message-queue.ts";

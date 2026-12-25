@@ -1,7 +1,9 @@
-export const PALETTE_KEYS = ["working", "waiting", "idle", "gone", "supervisor", "lead", "peer", "executor", "advisor", "mail", "mailHeld", "team", "teamHues"] as const;
+export const PALETTE_KEYS = ["working", "waiting", "idle", "gone", "supervisor", "lead", "peer", "executor", "advisor", "mail"] as const;
 
 export type PaletteKey = (typeof PALETTE_KEYS)[number];
-export type ColourKey = Exclude<PaletteKey, "teamHues">;
+
+// Keys an older version saved or copied; a palette that still has them is read without them.
+const RETIRED_KEYS: readonly string[] = ["mailHeld", "team", "teamHues"];
 export type RoleKey = "supervisor" | "lead" | "peer" | "executor" | "advisor";
 export type PaletteValues = Record<PaletteKey, string>;
 export type PaletteOverrides = Partial<PaletteValues>;
@@ -9,23 +11,17 @@ export type PaletteOverrides = Partial<PaletteValues>;
 export const THEME_TOKENS = ["surface0", "surface1", "surface2", "border", "foreground", "foregroundMuted", "accent", "accentForeground", "statusSuccess", "statusWarning", "statusDanger"] as const;
 export type ThemeToken = (typeof THEME_TOKENS)[number];
 
-export const MAX_TEAM_HUES = 8;
-export const DEFAULT_TEAM_HUES = ["#f4c96e", "#e07d5e", "#e66c7a", "#9dc17d", "#bc89b3", "#74c3d9", "#76a2cd", "#80bfbe"];
-
 export const DEFAULT_PALETTE: PaletteValues = {
-  working: "#9dc17d",
-  waiting: "#f4c96e",
+  working: "#5cc08b",
+  waiting: "#f0b454",
   idle: "foregroundMuted",
-  gone: "#e66c7a",
+  gone: "#e36d74",
   supervisor: "#bc89b3",
   lead: "#76a2cd",
   peer: "#80bfbe",
   executor: "#e07d5e",
   advisor: "#d6deed",
-  mail: "#bc89b3",
-  mailHeld: "#e07d5e",
-  team: "#74c3d9",
-  teamHues: DEFAULT_TEAM_HUES.join(", "),
+  mail: "foregroundMuted",
 };
 
 export const ROLE_KEYS: Record<string, RoleKey> = {
@@ -50,15 +46,8 @@ export function isThemeToken(value: string): value is ThemeToken {
   return (THEME_TOKENS as readonly string[]).includes(value);
 }
 
-export function parseTeamHues(value: string): string[] | null {
-  const hues = value.split(",").map((hue) => hue.trim()).filter((hue) => hue !== "");
-  if (hues.length < 1 || hues.length > MAX_TEAM_HUES) return null;
-  return hues.every(isHex) ? hues : null;
-}
-
 export function valueError(key: PaletteKey, value: string): string | null {
   const trimmed = value.trim();
-  if (key === "teamHues") return parseTeamHues(trimmed) ? null : `Team hues takes 1 to ${MAX_TEAM_HUES} hex colours separated by commas, e.g. #fbbf24, #22d3ee.`;
   if (isHex(trimmed) || isThemeToken(trimmed)) return null;
   return `"${trimmed}" is not a colour for ${key}: use #rgb, #rrggbb, #rrggbbaa or a theme token (${THEME_TOKENS.join(", ")}).`;
 }
@@ -96,16 +85,6 @@ export function resetPalette(): PaletteOverrides {
   return {};
 }
 
-export function teamHuesOf(values: PaletteValues): string[] {
-  return parseTeamHues(values.teamHues) ?? DEFAULT_TEAM_HUES;
-}
-
-export function hueFor(key: string, hues: readonly string[]): string {
-  let h = 0;
-  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return hues[h % hues.length];
-}
-
 export function exportPalette(overrides: PaletteOverrides): string {
   return JSON.stringify(mergePalette(overrides), null, 2);
 }
@@ -120,6 +99,7 @@ export function importPalette(text: string): PaletteChange {
   if (typeof doc !== "object" || doc === null || Array.isArray(doc)) return { ok: false, error: "A palette is a JSON object of colour keys." };
   let overrides: PaletteOverrides = {};
   for (const [key, value] of Object.entries(doc)) {
+    if (RETIRED_KEYS.includes(key)) continue;
     if (!isPaletteKey(key)) return { ok: false, error: `"${key}" is not a palette key. Keys: ${PALETTE_KEYS.join(", ")}.` };
     if (typeof value !== "string") return { ok: false, error: `The value of ${key} must be text.` };
     const change = setPaletteValue(overrides, key, value);

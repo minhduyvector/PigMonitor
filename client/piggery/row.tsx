@@ -1,88 +1,74 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon } from "@getpaseo/plugin/client/react-native";
-import { Text, View } from "react-native";
-import { taskWords, type Row, type Task } from "../../shared/piggery/view.ts";
-import { Card } from "../kit/card.tsx";
+import { Icon } from "@getpaseo/plugin/client/ui";
+import { Pressable, Text, View } from "react-native";
+import type { Row, Task } from "../../shared/piggery/view.ts";
 import { Floor, isFresh, ShineText } from "../kit/motion.tsx";
-import { ink, SPACING, text } from "../kit/theme.ts";
-import { paint, statusColour, usePalette } from "./palette.tsx";
+import { hovered } from "../kit/press.tsx";
+import { accentInk, ink, mix, RADIUS, SPACING, text } from "../kit/theme.ts";
+import { usePalette } from "./palette.tsx";
 import { RoleAvatar } from "./role.tsx";
-import { StatusPill } from "./status.tsx";
+import { RunLine } from "./runs.tsx";
+import { StatusMark } from "./status.tsx";
+import { doingOf, stateLine, stateWord } from "./words.ts";
 
-export function modelWord(model: string | undefined): string {
-  return model ? (model.split("/").pop() ?? model) : "";
-}
-
-// An agent's head line, as on Agent Crew's cards: avatar, name, role and model under it, status badge at the end.
-export function AgentHead({ theme, row, large }: { theme: PluginTheme; row: Row; large?: boolean }) {
+// An agent on the graph: who it is and what state it is in, what it does now, and what it runs on. Only the state has a colour.
+// `arrived` is when it was last handed something (a new task or mail): the card lights up.
+export function AgentCard({ theme, row, task, arrived, selected, onPress }: { theme: PluginTheme; row: Row; task?: Task; arrived?: number; selected?: boolean; onPress: () => void }) {
   const palette = usePalette(theme);
-  const dim = row.dim === true;
-  const colour = dim ? theme.colors.foregroundMuted : paint(palette, row.role, row.id);
-  const model = modelWord(row.model);
+  const gone = row.status === "gone";
+  const dim = row.dim === true || gone;
+  const busy = !dim && (row.status === "working" || row.status === "waiting");
+  const status = palette[row.status];
+  const doing = doingOf(task);
+  const { surface1, border, foregroundMuted } = theme.colors;
+  const edge = busy ? mix(surface1, status, 0.55) : border;
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: large ? SPACING[3] : SPACING[2] }}>
-      <RoleAvatar theme={theme} name={row.name} role={row.role} id={row.id} size={large ? 36 : 24} dim={dim} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[1] }}>
-          <Text style={[text(theme, large ? "detailTitle" : "rowTitle", dim ? "foregroundMuted" : "foreground"), large ? { fontWeight: "600" } : { fontSize: 13, lineHeight: 16, fontWeight: "500" }, { flexShrink: 1, minWidth: 0 }]} numberOfLines={1}>
-            {row.name}
-          </Text>
-          {row.gate ? <Icon name="DoorOpen" size={large ? 13 : 11} color={theme.colors.foregroundMuted} /> : null}
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      accessibilityLabel={`${row.name}, ${row.role ?? "solo"}, ${stateLine(row)}${doing ? `, ${doing}` : ""}`}
+      style={(state) => ({ borderRadius: RADIUS.lg, borderWidth: 1, borderColor: selected ? theme.colors.foreground : state.pressed || hovered(state) ? mix(edge, foregroundMuted, 0.5) : edge, backgroundColor: surface1, overflow: "hidden", opacity: dim ? 0.6 : 1 })}
+    >
+      {isFresh(arrived) && !dim ? <Floor key={arrived} colour={accentInk(theme)} /> : null}
+      <View style={{ paddingHorizontal: SPACING[3], paddingTop: SPACING[2] + 2, paddingBottom: SPACING[2], gap: SPACING[1.5] }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[2] }}>
+          <RoleAvatar theme={theme} name={row.name} role={row.role} id={row.id} size={28} dim={dim} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[1.5] }}>
+              <Text style={[text(theme, "section"), { flex: 1, minWidth: 0, lineHeight: 17 }]} numberOfLines={1}>
+                {row.name}
+              </Text>
+              <StatusMark theme={theme} status={row.status} size={6} />
+              <Text style={[text(theme, "label"), { color: row.status === "idle" ? foregroundMuted : ink(theme, status), flexShrink: 0 }]}>{stateWord(row)}</Text>
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[1] }}>
+              <Text style={[text(theme, "label"), { lineHeight: 15, flexShrink: 1 }]} numberOfLines={1}>
+                {row.role ?? "solo"}
+              </Text>
+              {row.gate ? <Icon name="DoorOpen" size={11} color={foregroundMuted} /> : null}
+              <View style={{ flex: 1 }} />
+              {row.since && !gone ? <Text style={[text(theme, "label"), { lineHeight: 15, fontVariant: ["tabular-nums"] }]}>{row.since}</Text> : null}
+            </View>
+          </View>
         </View>
-        <Text style={[text(theme, "label"), large ? null : { fontSize: 11, lineHeight: 14 }]} numberOfLines={1}>
-          <Text style={{ color: ink(theme, colour) }}>{row.role ?? "solo"}</Text>
-          {model ? ` · ${model}` : ""}
-        </Text>
+        <View style={{ minHeight: 34 }}>
+          <ShineText on={row.status === "working" && !dim} colour={ink(theme, status)} style={[text(theme, "label", doing && !dim ? "foreground" : "foregroundMuted"), { lineHeight: 17 }]} numberOfLines={2}>
+            {doing || (row.kind === "solo" ? "A session on its own" : "No task yet")}
+          </ShineText>
+        </View>
       </View>
-      <StatusPill theme={theme} status={row.status} word={row.state_text} dim={dim} />
-    </View>
-  );
-}
-
-// TavrixUI's Agent Crew card: the head, what it does now, its context, and on the tray below who handed it the task and its unread mail.
-// `arrived` is when it was last handed something (a new task or mail): the card lights up in its colour.
-export function AgentCard({ theme, row, task, arrived, onPress }: { theme: PluginTheme; row: Row; task?: Task; arrived?: number; onPress: () => void }) {
-  const palette = usePalette(theme);
-  const dim = row.dim === true;
-  const colour = dim ? theme.colors.foregroundMuted : paint(palette, row.role, row.id);
-  const doing = task ? taskWords(task.title) : "";
-  const fallback = row.kind === "solo" ? `${row.harness ?? "agent"} session` : "No task yet";
-  const status = statusColour(palette, row.status, dim);
-  const busy = row.status === "working" || row.status === "waiting";
-  const from = task?.from && !dim ? task.from : "";
-  const mail = row.unacked > 0 && !dim ? row.unacked : 0;
-  const meta = [row.ctx && row.ctx !== "-" ? `${row.ctx} ctx` : "", row.since ? `for ${row.since}` : ""].filter(Boolean).join(" · ");
-  const foot =
-    from !== "" || mail > 0 ? (
-      <>
-        {mail > 0 ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }} accessibilityLabel={`${mail} unread mail`}>
-            <Icon name="Mail" size={11} color={palette.mail} />
-            <Text style={[text(theme, "label"), { color: palette.mail, fontSize: 11, lineHeight: 14, fontVariant: ["tabular-nums"] }]}>{mail}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[2], height: 28, paddingHorizontal: SPACING[3], borderTopWidth: 1, borderTopColor: border }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <RunLine theme={theme} row={row} dim={dim} />
+        </View>
+        {row.unacked > 0 && !gone ? (
+          <View accessibilityLabel={`${row.unacked} unread mail`} style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+            <Icon name="Mail" size={12} color={palette.mail} />
+            <Text style={[text(theme, "mono"), { color: palette.mail, fontVariant: ["tabular-nums"] }]}>{row.unacked}</Text>
           </View>
         ) : null}
-        {from ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[1], flexShrink: 1, minWidth: 0 }}>
-            <Icon name="ArrowRight" size={11} color={theme.colors.foregroundMuted} />
-            <Text style={[text(theme, "label"), { fontSize: 11, lineHeight: 14, flexShrink: 1 }]} numberOfLines={1}>
-              {from}
-            </Text>
-          </View>
-        ) : null}
-      </>
-    ) : undefined;
-  return (
-    <Card theme={theme} onPress={onPress} label={`${row.name}, ${row.role ?? "solo"}, ${row.state_text}${doing ? `, ${doing}` : ""}`} accent={colour} ring={busy ? status : undefined} dim={dim} foot={foot}>
-      {isFresh(arrived) && !dim ? <Floor key={arrived} colour={colour} /> : null}
-      <AgentHead theme={theme} row={row} />
-      <ShineText on={row.status === "working" && !dim} colour={ink(theme, status)} style={[text(theme, "label", dim || !doing ? "foregroundMuted" : "foreground"), { lineHeight: 16, fontStyle: doing ? "normal" : "italic" }]} numberOfLines={2}>
-        {doing || fallback}
-      </ShineText>
-      {meta ? (
-        <Text style={[text(theme, "label"), { fontSize: 11, lineHeight: 14, fontVariant: ["tabular-nums"] }]} numberOfLines={1}>
-          {meta}
-        </Text>
-      ) : null}
-    </Card>
+      </View>
+    </Pressable>
   );
 }

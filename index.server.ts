@@ -5,21 +5,28 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import type { input as ZodInput, output as ZodOutput, ZodType } from "zod";
 import { piggeryPath } from "./server/installed.ts";
 import { PiggeryDb, pickDatabase } from "./server/db.ts";
-import { abort, listModels, piggeryHome, pickBin, psEvents, psView, psViewDoc, realDir, runStepIn, tailView } from "./server/piggery.ts";
+import { abort, listModels, piggeryHome, pickBin, psJson, psView, psViewDoc, realDir, runStepIn, tailView } from "./server/piggery.ts";
 import { EventTimes } from "./server/event-times.ts";
+import { PsJson } from "./server/ps-json.ts";
 import { Person } from "./server/person.ts";
-import { checkoutRemoteUrl, configureAgent, listTimelinePrompts, listUsageReports, resumeInPaseo, rewindAgent, searchTimeline, searchForge, stopAgent, suggestEntries, uploadFile } from "./server/paseo.ts";
+import { asksInPaseo, checkoutRemoteUrl, configureAgent, listTimelinePrompts, listUsageReports, resumeInPaseo, rewindAgent, searchTimeline, searchForge, stopAgent, suggestEntries, uploadFile } from "./server/paseo.ts";
 import { ATTACH_ROOT, mailBody, uploadTooLarge } from "./server/attach.ts";
 import { TranscriptReader } from "./server/transcript.ts";
 import { createLinker, linkStore } from "./server/links.ts";
 import { PromptImageReader } from "./server/prompt-images.ts";
 import { notifyHooksSet } from "./server/notify.ts";
+import { Alerts } from "./server/alerts.ts";
+import { Stalls } from "./server/stalls.ts";
+import { DEFAULT_ALERTS, type Alert } from "./shared/piggery/alerts.ts";
 import { StateRecorder, STATES_FILE } from "./server/states.ts";
 import { dictationReadiness, transcribe as transcribeRecording } from "./server/speech.ts";
 import { pastedImageSaver, readImage } from "./server/image.ts";
 import { avatarStore } from "./server/avatar-images.ts";
-import { agentConfig, avatarDelete, avatarImage, avatarSettings, avatarUpload, colourSettings, usageReports, checkoutRemote, dictationStatus, dirSuggest, forgeSearch, imageFile, mail, models, notifyStatus, paseoLinks, person, promptImages, resume, sendMail, sessions, settings, snapshot, stepIn, stop, tail, timelinePrompts, rewind, timelineSearch, transcribe, transcript, upload, viewSettings } from "./shared/rpc.ts";
+import { HarnessModels } from "./server/harness-models.ts";
+import { Templates } from "./server/templates.ts";
+import { agentConfig, alertSettings, avatarDelete, avatarImage, avatarSettings, avatarUpload, colourSettings, usageReports, checkoutRemote, dictationStatus, dirSuggest, forgeSearch, harnesses, harnessModels, imageFile, mail, models, notifyStatus, paseoLinks, person, promptImages, resume, rolePinsPreview, rolePinsSave, sendMail, sessions, settings, snapshot, stepIn, stop, tail, templateCompare, templateDuplicate, templateLimitsSave, templatePrompt, templatePromptSave, templates, tierSettings, timelinePrompts, rewind, timelineSearch, transcribe, transcript, upload, viewSettings } from "./shared/rpc.ts";
 import { messageOf } from "./shared/errors.ts";
+import { SCREEN_ID } from "./shared/screen.ts";
 
 export function statesFileOf(observeOnly: boolean, paseoHome: string | undefined): string | null {
   if (!observeOnly) return STATES_FILE;
@@ -31,15 +38,19 @@ export function avatarsDirOf(observeOnly: boolean, paseoHome: string | undefined
   return statesFile === null ? null : path.join(path.dirname(statesFile), "avatars");
 }
 
+// The SDK's own type for what a handler answers, which it does not export.
+type PluginWireInput<Value> = Value extends Uint8Array ? Uint8Array : Value;
+
 export const OBSERVE_ONLY_REFUSAL = { ok: false as const, code: "denied" as const, error: "This Paseo daemon runs PigMonitor observe-only, so nothing is sent to piggery or Paseo." };
 
 export default function contribute(server: PluginServerContext) {
   const observeOnly = process.env.PIGMONITOR_OBSERVE_ONLY === "1";
-  const changes = <I extends ZodType, O extends ZodType>(contract: PluginRpcContract<I, O>, handler: (input: ZodOutput<I>) => Promise<ZodInput<O>>, ..._refusable: typeof OBSERVE_ONLY_REFUSAL extends ZodInput<O> ? [] : [never]) =>
-    server.handle(contract, observeOnly ? async () => OBSERVE_ONLY_REFUSAL as ZodInput<O> : handler);
+  const changes = <I extends ZodType, O extends ZodType>(contract: PluginRpcContract<I, O>, handler: (input: ZodOutput<I>) => Promise<PluginWireInput<ZodInput<O>>>, ..._refusable: typeof OBSERVE_ONLY_REFUSAL extends ZodInput<O> ? [] : [never]) =>
+    server.handle(contract, observeOnly ? async () => OBSERVE_ONLY_REFUSAL as PluginWireInput<ZodInput<O>> : handler);
   const stored = server.registerSettings(settings);
   server.registerSettings(viewSettings);
   server.registerSettings(colourSettings);
+  server.registerSettings(tierSettings);
   const storedAvatars = server.registerSettings(avatarSettings);
   const bin = async () => {
     const state = await stored.read();
@@ -47,14 +58,31 @@ export default function contribute(server: PluginServerContext) {
   };
 
   const statesFile = statesFileOf(observeOnly, process.env.PASEO_HOME);
-  const states = statesFile === null ? null : new StateRecorder(statesFile, async () => psView(await bin()));
+  const alertChoice = server.registerSettings(alertSettings);
+  const chosenAlerts = async () => {
+    const state = await alertChoice.read();
+    return state.status === "ready" ? state.values : DEFAULT_ALERTS;
+  };
+  const notify = ({ title, body, key, agent }: Alert) => server.notifications.send({ title, body, key, open: { type: "screen", screenId: SCREEN_ID, params: { at: String(Date.now()), ...(agent ? { agent } : {}) } } });
+  // An observe-only daemon sends nothing, so it tells nobody either.
+  const alerts = observeOnly
+    ? null
+    : new Alerts({
+        choice: chosenAlerts,
+        piggeryTells: () => notifyHooksSet(piggeryHome()),
+        paseoTells: asksInPaseo,
+        send: notify,
+        log: (line) => console.log(line),
+      });
+  const states = statesFile === null ? null : new StateRecorder(statesFile, async () => psView(await bin()), (view) => void alerts?.see(view));
   states?.start();
-  const eventTimes = new EventTimes(async () => psEvents(await bin()));
+  const ps = new PsJson(async () => psJson(await bin()));
+  const eventTimes = new EventTimes(() => ps.events());
   server.handle(snapshot, async ({ dir }) => {
     const r = states ? await states.snapshot() : await psViewDoc(await bin());
     if (!r.ok) return r;
     await eventTimes.stamp(r.view);
-    return { ok: true as const, view: r.view, segments: states?.segments() ?? {}, dir: dir === undefined ? undefined : await realDir(dir) };
+    return { ok: true as const, view: r.view, segments: states?.segments() ?? {}, runs: await ps.runs(), dir: dir === undefined ? undefined : await realDir(dir) };
   });
   server.handle(tail, async ({ id, lines }) => tailView(await bin(), id, lines));
 
@@ -69,6 +97,17 @@ export default function contribute(server: PluginServerContext) {
     const state = await stored.read();
     return pickDatabase(state.status === "ready" ? state.values.database : "");
   };
+
+  const stalls = observeOnly
+    ? null
+    : new Stalls({
+        on: async () => (await chosenAlerts()).stalled,
+        standings: async () => db.standings(await database()),
+        mail: (to, body) => me.send(piggeryHome(), { to, body }),
+        tell: notify,
+        log: (line) => console.log(line),
+      });
+  stalls?.start();
 
   const savePasted = pastedImageSaver(`${ATTACH_ROOT}/pasted`);
   const transcripts = new TranscriptReader(db, savePasted);
@@ -137,6 +176,19 @@ export default function contribute(server: PluginServerContext) {
   changes(stop, async ({ id, agentId }) => (agentId ? stopAgent(agentId) : abort(await bin(), id)));
   changes(stepIn, async (input) => runStepIn(await bin(), input));
   server.handle(models, async ({ id }) => listModels(piggeryHome(), id));
+  const files = new Templates(piggeryHome(), bin);
+  const catalog = new HarnessModels(piggeryHome());
+  server.handle(templates, async () => files.page());
+  // `piggery setup` fills in keys its config files lack, so an observe-only daemon does not run it.
+  changes(harnesses, async () => files.harnesses());
+  server.handle(harnessModels, async ({ harness, fresh }) => catalog.list(harness, fresh));
+  server.handle(rolePinsPreview, async ({ hash, changes: pins }) => files.previewPins(hash, pins));
+  changes(rolePinsSave, async ({ hash, changes: pins }) => files.savePins(hash, pins));
+  server.handle(templatePrompt, async ({ template, path: file }) => files.file(template, file));
+  changes(templatePromptSave, async ({ template, path: file, hash, text }) => files.savePrompt(template, file, hash, text));
+  changes(templateLimitsSave, async ({ template, limits }) => files.saveLimits(template, limits));
+  changes(templateDuplicate, async ({ from, name }) => files.duplicate(from, name));
+  server.handle(templateCompare, async ({ template }) => files.compare(template));
   changes(resume, async ({ id }) => {
     try {
       return await resumeInPaseo(db.sessions(await database(), [id])[0]);
@@ -147,6 +199,7 @@ export default function contribute(server: PluginServerContext) {
 
   return () => {
     states?.stop();
+    stalls?.stop();
     me.stop();
     db.close();
   };

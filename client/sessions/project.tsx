@@ -1,5 +1,5 @@
 import { usePaseo } from "@getpaseo/plugin/client";
-import { useToast } from "@getpaseo/plugin/client/react-native";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { useState } from "react";
 import type { Navigation } from "../chat/chat-route.tsx";
 

@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon } from "@getpaseo/plugin/client/react-native";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { filterAndRankModelRows, normalizeSearchQuery, providerModelRows, providerQualifiedDescription, resolveDesktopFixedHeight, resolveInitialModelBrowserView, resolveModelBrowserAllView, resolveSelectedModelLabel, type ModelBrowserView, type ModelRow, type SelectorProvider } from "./model-selection.ts";

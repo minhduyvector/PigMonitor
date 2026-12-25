@@ -1,6 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
-import { Icon, Modal, TextInput as ModalTextInput } from "@getpaseo/plugin/client/react-native";
+import { Icon, Modal, TextInput as ModalTextInput } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Image, Platform, Text, type TextStyle } from "react-native";
 import { forgeAttachmentKey, isAttachmentSelectedForForgeItem, toggleForgeAttachment, type ComposerAttachment } from "./attachment.ts";

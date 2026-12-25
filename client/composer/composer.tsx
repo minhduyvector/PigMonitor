@@ -1,6 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { usePaseo } from "@getpaseo/plugin/client";
-import { Icon, useToast } from "@getpaseo/plugin/client/react-native";
+import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View, type NativeSyntheticEvent, type PressableStateCallbackType, type TextStyle } from "react-native";
 import { MIN_INPUT_HEIGHT } from "./input-height.ts";

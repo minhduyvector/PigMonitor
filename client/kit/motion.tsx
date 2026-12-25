@@ -61,13 +61,6 @@ export function Appear({ delay = 0, lift = 6, style, children }: { delay?: numbe
   return <Animated.View style={[style, { opacity: shown, transform: [{ translateY }] }]}>{children}</Animated.View>;
 }
 
-export function Spinner({ colour, size = 10 }: { colour: string; size?: number }) {
-  const reduced = useReducedMotion();
-  const turn = useLoop(!reduced, 900);
-  const rotate = turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
-  return <Animated.View style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 1.5, borderColor: tint(colour, "40"), borderTopColor: colour, transform: [{ rotate }] }} />;
-}
-
 const SHINE_BAND = 56;
 
 // A band of `colour` that sweeps across the text while `on`, like a working agent's line in Agent Crew.

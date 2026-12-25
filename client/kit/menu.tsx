@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { ScrollView } from "@getpaseo/plugin/client/react-native";
+import { ScrollView } from "@getpaseo/plugin/client/ui";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Modal, Pressable, Text, useWindowDimensions, View, type TextProps } from "react-native";
 import { dom, isIos, useCompact } from "./platform.ts";

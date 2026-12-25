@@ -1,22 +1,8 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon } from "@getpaseo/plugin/client/react-native";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ReactNode } from "react";
 import { Text, View } from "react-native";
 import { RADIUS, SPACING, text, tint } from "./theme.ts";
-
-export function Legend({ theme, entries }: { theme: PluginTheme; entries: { label: string; colour: string }[] }) {
-  if (entries.length === 0) return null;
-  return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACING[3] }}>
-      {entries.map((e) => (
-        <View key={e.label} style={{ flexDirection: "row", alignItems: "center", gap: SPACING[1.5] }}>
-          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: e.colour }} />
-          <Text style={text(theme, "label")}>{e.label}</Text>
-        </View>
-      ))}
-    </View>
-  );
-}
 
 export function Quiet({ theme, icon, label, colour }: { theme: PluginTheme; icon: string; label: string; colour?: string }) {
   const c = colour ?? theme.colors.foregroundMuted;

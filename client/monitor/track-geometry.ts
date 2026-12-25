@@ -1,9 +1,8 @@
 import type { Tone } from "../../shared/piggery/view.ts";
 
 export const CURRENT_MIN_W = 6;
-export const EXIT_DOT = 10;
 export const EXIT_LABEL_ROOM = 120;
-export const EVENT_DOT = 11;
+const TICK_GAP = 4;
 
 export interface Scale {
   start: number;
@@ -34,15 +33,15 @@ export function pieceBoxes(pieces: { start: number; end: number }[], x: (t: numb
 
 const TONE_RANK: Record<Tone, number> = { muted: 0, warning: 1, danger: 2 };
 
-export function eventDots(events: { t: number; tone: Tone }[], x: (t: number) => number): { x: number; tone: Tone; count: number }[] {
-  const dots: { x: number; tone: Tone; count: number }[] = [];
+// One tick per moment: events closer than a tick's own width are one, in the strongest tone among them.
+export function eventTicks(events: { t: number; tone: Tone }[], x: (t: number) => number): { x: number; tone: Tone }[] {
+  const ticks: { x: number; tone: Tone }[] = [];
   for (const e of [...events].sort((a, b) => a.t - b.t)) {
     const at = x(e.t);
-    const last = dots[dots.length - 1];
-    if (last && at - last.x < EVENT_DOT) {
-      last.count += 1;
+    const last = ticks[ticks.length - 1];
+    if (last && at - last.x < TICK_GAP) {
       if (TONE_RANK[e.tone] > TONE_RANK[last.tone]) last.tone = e.tone;
-    } else dots.push({ x: at, tone: e.tone, count: 1 });
+    } else ticks.push({ x: at, tone: e.tone });
   }
-  return dots;
+  return ticks;
 }

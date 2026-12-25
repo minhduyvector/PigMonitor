@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { ScrollView as SheetScrollView } from "@getpaseo/plugin/client/react-native";
+import { ScrollView as SheetScrollView } from "@getpaseo/plugin/client/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ActivityIndicator, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView as NativeScrollView } from "react-native";
 import type { StreamLayoutItem } from "./stream-layout.ts";

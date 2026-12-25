@@ -32,3 +32,18 @@ What the user chooses in the surface is kept in Paseo's host setting `pigmonitor
 - `listWidth`: the Sessions list width.
 
 The surface reads the setting once when it arrives, and saves a moment after the last change, so a burst of clicks is one save. Before saving it calls `prune`, which drops `teams` and `gone` entries for teams the view no longer lists. Solo entries and `hidden` are kept.
+
+## `piggery ps --json`
+
+The view document has no thinking level and shortens model names, so the server also reads `piggery ps --json` (`server/ps-json.ts`, at most every 10 s) for the `runs` of a snapshot and for the exact times of events.
+
+## Notifications
+
+`server/alerts.ts` compares each view the recorder reads (every 5 s) with the one before and sends what is new through Paseo (`alertsOf` in `shared/piggery/alerts.ts`). piggery's notices carry no id, only words and a rounded age; since an age only grows, a copy that is younger than before is a new one. The first read after a start only sets the scene, and a notice older than ten minutes is history. For an agent that waits, the server asks `paseo ls` and `paseo inspect` whether an agent in the same directory has a permission open, because Paseo then tells of it by itself.
+
+## The Templates tab
+
+- `server/templates.ts` reads `config.yaml`, the templates and the harness profiles. `server/yaml-lite.ts` reads the part of YAML those files use; what it does not understand it reports instead of guessing.
+- `server/role-pins.ts` changes single entries under `roles:` by their line range and leaves every other byte alone. A save carries the hash of the file it was made from, and is refused when the file differs.
+- `resolvePin` in `shared/piggery/templates.ts` follows piggery's order, field by field: `<template>/<role>`, `<template>/*`, `<role>`, `*`, the harness's profile, then the session that founded the team.
+- Running workers keep what they run on; a new setting counts from the next worker of that role.

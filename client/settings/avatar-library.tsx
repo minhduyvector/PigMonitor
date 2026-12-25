@@ -155,7 +155,7 @@ export function RoleLibrary({
   usersOf,
   onAdd,
   onDelete,
-  deleteConsequence,
+  standIn, deleteConsequence,
   children,
   batch,
   onBatch,
@@ -172,7 +172,7 @@ export function RoleLibrary({
   usersOf: (imageId: string) => string[];
   onAdd: (image: EncodedAvatar) => Promise<string | null>;
   onDelete: (imageId: string) => Promise<boolean>;
-  deleteConsequence: string;
+  standIn: string; deleteConsequence: string;
   children?: ReactNode;
   batch: BatchProgress | undefined;
   onBatch: (items: NamedSource[]) => void;
@@ -211,17 +211,17 @@ export function RoleLibrary({
     if (await onDelete(imageId)) setDeleting(null);
     setBusy(false);
   };
-  const shortage = people === null || count > 0 ? null : people === 0 ? null : people === 1 ? "No pictures yet, so they show their initials." : `No pictures yet, so all ${people} show their initials.`;
+  const shortage = people === null || count > 0 ? null : people === 0 ? null : people === 1 ? `No pictures of your own yet, so they show ${standIn === "initials" ? "their initials" : "a built-in one"}.` : `No pictures of your own yet, so all ${people} show ${standIn}.`;
   const sharing = shared && people !== null ? `${count} ${count === 1 ? "picture" : "pictures"} for ${people} people, some are shared.` : null;
   const body = (
     <View style={{ gap: SPACING[2] }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[2], flexWrap: "wrap" }}>
-        <Text style={[text(theme, "rowTitle"), { color: colour, fontWeight: "600" }]}>{title}</Text>
+        <Text style={[text(theme, "rowTitle"), { fontWeight: "600" }]}>{title}</Text>
         <Text style={text(theme, "label")}>
-          {count} of {maxImages} pictures{people === null ? "" : ` · ${people} ${people === 1 ? "person" : "people"}`}
+          {count} of {maxImages} pictures{people === null ? "" : `, ${people} ${people === 1 ? "person" : "people"}`}
         </Text>
       </View>
-      {shortage && !children ? <Text style={text(theme, "label", "statusWarning")}>{shortage}</Text> : null}
+      {shortage && !children ? <Text style={text(theme, "label")}>{shortage}</Text> : null}
       {sharing ? <Text style={text(theme, "label")}>{sharing}</Text> : null}
       {canEncodeAvatars ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[2], flexWrap: "wrap" }}>

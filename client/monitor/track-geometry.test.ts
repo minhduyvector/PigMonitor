@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { currentBar, eventDots, exitMark, pieceBoxes, xOf, type Scale } from "./track-geometry.ts";
+import { currentBar, eventTicks, exitMark, pieceBoxes, xOf, type Scale } from "./track-geometry.ts";
 
 const scale: Scale = { start: 0, now: 1000, width: 1000 };
 const x = (t: number) => xOf(scale, t);
@@ -28,8 +28,7 @@ test("past pieces stop at their neighbour and short pieces stay visible", () => 
   assert.deepEqual(clipped, [{ left: 600, width: 50 }]);
 });
 
-test("events closer than one dot merge with a count and the strongest tone", () => {
-  const dots = eventDots([{ t: 500, tone: "muted" }, { t: 505, tone: "danger" }, { t: 510, tone: "warning" }, { t: 600, tone: "warning" }], x);
-  assert.deepEqual(dots, [{ x: 500, tone: "danger", count: 3 }, { x: 600, tone: "warning", count: 1 }]);
-  assert.deepEqual(eventDots([{ t: 500, tone: "muted" }, { t: 511, tone: "muted" }], x).map((d) => d.count), [1, 1]);
+test("events closer than a tick are one tick with the strongest tone", () => {
+  assert.deepEqual(eventTicks([{ t: 500, tone: "muted" }, { t: 502, tone: "danger" }, { t: 503, tone: "warning" }, { t: 600, tone: "warning" }], x), [{ x: 500, tone: "danger" }, { x: 600, tone: "warning" }]);
+  assert.equal(eventTicks([{ t: 500, tone: "muted" }, { t: 504, tone: "muted" }], x).length, 2);
 });

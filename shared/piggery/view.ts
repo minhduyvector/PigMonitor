@@ -146,6 +146,15 @@ export interface Daemon {
   version_notes?: string[];
   version_mismatch?: boolean;
   outdated?: string;
+  update?: string;
+}
+
+// A sentence piggery's engine wrote about a team or a gate: `failed` is a gate's turn on team mail that failed, `settled` a team with nothing left to do, `reply` a gate's answer, `gate_lost` a team whose gate is gone.
+export interface Notice {
+  age: string;
+  where: string;
+  kind: string;
+  body: string;
 }
 
 export interface View {
@@ -158,6 +167,7 @@ export interface View {
   board: BoardView;
   events: EventRow[];
   details: Record<string, Detail>;
+  notices?: Notice[];
   daemon?: Daemon;
 }
 

@@ -1,4 +1,4 @@
-import type { ToastApi } from "@getpaseo/plugin/client/react-native";
+import type { ToastApi } from "@getpaseo/plugin/client/ui";
 import { useCallback, useState, type RefObject } from "react";
 import type { TextInput } from "react-native";
 import type { AgentTimeline } from "../stream/timeline.ts";

@@ -19,8 +19,9 @@ test("piggery can stop a turn that is running or waiting on a permission, not a 
 
 test("kill and model follow piggery's own per-row actions; resume needs a stopped headless member of an open team", () => {
   const worker = (state: string, over: Partial<ParticipantRecord> = {}) => claude({ mode: "headless", state, gone: state === "gone", ...over });
-  assert.deepEqual(stepInsOf({ kind: "member", actions: { kill: true, pick: true } }, worker("idle")), { kill: true, model: true, resume: false });
-  assert.deepEqual(stepInsOf({ kind: "member", actions: {} }, worker("gone")), { kill: false, model: false, resume: true });
+  assert.deepEqual(stepInsOf({ kind: "member", actions: { kill: true, pick: true } }, worker("idle")), { kill: true, model: true, resume: false, retry: true, reload: true });
+  assert.deepEqual(stepInsOf({ kind: "member", actions: {} }, worker("gone")), { kill: false, model: false, resume: true, retry: false, reload: false });
+  assert.deepEqual(stepInsOf({ kind: "member", actions: {} }, worker("working")), { kill: false, model: false, resume: false, retry: false, reload: true });
   assert.equal(stepInsOf({ kind: "member" }, worker("parked")).resume, true);
   assert.equal(stepInsOf({ kind: "member" }, worker("gone", { teamClosed: true })).resume, false);
   assert.equal(stepInsOf({ kind: "member" }, worker("gone", { mode: "interactive" })).resume, false);

@@ -1,8 +1,8 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
-import { Icon, Modal } from "@getpaseo/plugin/client/react-native";
+import { Icon, Modal } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import type { MailMessage } from "../../shared/piggery/mail.ts";
 import { releasable, type StepIns } from "../../shared/chat/chat-route.ts";
 import { mail, models, stepIn, THINKING_LEVELS } from "../../shared/rpc.ts";
@@ -11,12 +11,17 @@ import { Actions, Button } from "../kit/button.tsx";
 import { ConfirmDialog } from "../kit/confirm.tsx";
 import { ICON_SIZE, RADIUS, SPACING, text, tint } from "../kit/theme.ts";
 import { QUIET_MS, usePoll } from "../kit/poll.ts";
+import { HARNESSES, type HarnessModel } from "../../shared/piggery/templates.ts";
+import { modelWord } from "../piggery/words.ts";
+import { useCatalogs } from "../templates/data.ts";
+import { pinFor } from "../templates/draft.ts";
+import { ModelPicker } from "../templates/model-picker.tsx";
 
 export type StepInDialog = "kill" | "model" | "resume" | "release" | null;
 
 type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 
-type StepInInput = { verb: "kill" | "resume" | "release"; id: string } | { verb: "model"; id: string; model?: string; thinking?: ThinkingLevel };
+type StepInInput = { verb: "kill" | "resume" | "release" | "retry" | "reload"; id: string } | { verb: "model"; id: string; model?: string; thinking?: ThinkingLevel };
 
 interface StepInNote {
   text: string;
@@ -63,11 +68,13 @@ export function useHeld(id: string, bump: number): MailMessage[] {
   return value ?? [];
 }
 
-export function stepInItems(theme: PluginTheme, steps: StepIns, held: number, busy: boolean, open: (dialog: Exclude<StepInDialog, null>) => void): MenuItem[] {
+export function stepInItems(theme: PluginTheme, steps: StepIns, held: number, busy: boolean, open: (dialog: Exclude<StepInDialog, null>) => void, run: (verb: "retry" | "reload") => void): MenuItem[] {
   const muted = theme.colors.foregroundMuted;
   const icon = (name: string, colour = muted) => <Icon name={name} size={ICON_SIZE.md} color={colour} />;
   const items: MenuItem[] = [];
   if (steps.model) items.push({ id: "model", label: "Switch model or thinking…", icon: icon("Cpu"), disabled: busy, onSelect: () => open("model") });
+  if (steps.retry) items.push({ id: "retry", label: "Retry (tells it to continue)", icon: icon("RotateCw"), disabled: busy, onSelect: () => run("retry") });
+  if (steps.reload) items.push({ id: "reload", label: "Reload when its turn ends", icon: icon("RefreshCw"), disabled: busy, onSelect: () => run("reload") });
   if (steps.resume) items.push({ id: "resume-team", label: "Resume in its team…", icon: icon("RotateCcw"), disabled: busy, onSelect: () => open("resume") });
   if (held > 0) items.push({ id: "release", label: `Release held mail (${held})…`, icon: icon("MailCheck"), disabled: busy, onSelect: () => open("release") });
   if (steps.kill) items.push({ id: "kill", label: "Kill worker…", icon: icon("OctagonX", theme.colors.statusDanger), disabled: busy, onSelect: () => open("kill") });
@@ -92,84 +99,50 @@ export function ResumeDialog({ theme, name, open, step, onClose }: { theme: Plug
   );
 }
 
-function useModels(id: string, open: boolean): { list: string[] | null; error: string | null } {
+// The models piggery can switch this worker to, with what the harness says about each: its context and the levels it has.
+function useSwitchable(id: string, harness: string, open: boolean): { models: HarnessModel[] | null; error: string | null } {
   const call = useRpc(models);
+  const catalogs = useCatalogs();
   const [state, setState] = useState<{ list: string[] | null; error: string | null }>({ list: null, error: null });
   useEffect(() => {
     if (!open) return;
     let live = true;
     setState({ list: null, error: null });
+    catalogs.ask(harness);
     void call({ id }).then((r) => live && setState(r.ok ? { list: r.models, error: null } : { list: [], error: r.error }));
     return () => {
       live = false;
     };
   }, [id, open]);
-  return state;
+  const known = catalogs.of(harness).models;
+  const waits = (HARNESSES as readonly string[]).includes(harness) && known === null;
+  if (state.list === null || waits) return { models: null, error: null };
+  return { models: state.list.map((model) => known?.find((m) => m.id === model) ?? { id: model, levels: [...THINKING_LEVELS] }), error: state.error };
 }
 
-function Choice({ theme, label, on, hint, onPress }: { theme: PluginTheme; label: string; on: boolean; hint?: string; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={label} style={(state) => ({ flexDirection: "row", alignItems: "center", gap: SPACING[2], paddingHorizontal: SPACING[2], paddingVertical: SPACING[1.5], borderRadius: RADIUS.md, backgroundColor: on || state.pressed ? theme.colors.surface2 : "transparent" })}>
-      <Icon name={on ? "CircleDot" : "Circle"} size={ICON_SIZE.sm} color={on ? theme.colors.accent : theme.colors.foregroundMuted} />
-      <Text style={[text(theme, "rowTitle"), { flex: 1, minWidth: 0 }]} numberOfLines={1}>
-        {label}
-      </Text>
-      {hint ? <Text style={text(theme, "label")}>{hint}</Text> : null}
-    </Pressable>
-  );
-}
-
-export function ModelDialog({ theme, name, current, open, step, onClose }: { theme: PluginTheme; name: string; current: string | undefined; open: boolean; step: StepIn & { id: string }; onClose: () => void }) {
-  const { list, error } = useModels(step.id, open);
-  const [model, setModel] = useState<string | null>(null);
-  const [thinking, setThinking] = useState<ThinkingLevel | null>(null);
-  const [confirming, setConfirming] = useState(false);
+export function ModelDialog({ theme, name, harness, current, thinking, open, step, onClose }: { theme: PluginTheme; name: string; harness: string; current: string | undefined; thinking: string | undefined; open: boolean; step: StepIn & { id: string }; onClose: () => void }) {
+  const { models: offered, error } = useSwitchable(step.id, harness, open);
+  const [pick, setPick] = useState<{ model?: string; thinking?: string }>({});
   useEffect(() => {
-    if (open) return;
-    setModel(null);
-    setThinking(null);
-    setConfirming(false);
+    if (open) setPick({});
   }, [open]);
-  const what = [model ? model : null, thinking ? `thinking ${thinking}` : null].filter(Boolean).join(", ");
-  const apply = () => void step.run({ verb: "model", id: step.id, ...(model ? { model } : {}), ...(thinking ? { thinking } : {}) }).then(onClose);
+  const now = offered?.find((m) => m.id === current) ?? offered?.find((m) => modelWord(m.id) === modelWord(current));
+  const model = pick.model ?? now?.id;
+  const level = pick.thinking ?? thinking;
+  const change = { ...(model && model !== now?.id ? { model } : {}), ...(level && level !== thinking ? { thinking: level as ThinkingLevel } : {}) };
+  const choose = (chosen: HarnessModel, wanted: string | undefined) => {
+    const next = pinFor(harness, chosen, wanted);
+    setPick({ model: next.model, thinking: next.thinking });
+  };
   return (
-    <Modal title={`Model of ${name}`} icon={<Icon name="Cpu" size={ICON_SIZE.md} color={theme.colors.foregroundMuted} />} open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
-      <Modal.Content contentContainerStyle={{ padding: SPACING[3], gap: SPACING[3] }}>
-        {confirming ? (
-          <>
-            <Text style={text(theme, "rowTitle")}>{`Switch ${name} to ${what}?`}</Text>
-            <Text style={text(theme, "meta")}>A running worker switches from its next turn and keeps its context; the harness may refuse a level its model does not run, and then nothing changes.</Text>
-            <Actions>
-              <Button theme={theme} label="Back" disabled={step.busy} onPress={() => setConfirming(false)} />
-              <Button theme={theme} label="Switch" icon="Check" tone="primary" busy={step.busy} onPress={apply} />
-            </Actions>
-          </>
-        ) : (
-          <>
-            <View style={{ gap: SPACING[1] }}>
-              <Text style={text(theme, "section")}>Model</Text>
-              {list === null ? <ActivityIndicator size="small" color={theme.colors.foregroundMuted} /> : null}
-              {error ? <Text style={text(theme, "label", "statusDanger")}>{error}</Text> : null}
-              {(list ?? []).map((m) => (
-                <Choice key={m} theme={theme} label={m} on={model === m} hint={m === current ? "now" : undefined} onPress={() => setModel(model === m ? null : m)} />
-              ))}
-            </View>
-            <View style={{ gap: SPACING[1] }}>
-              <Text style={text(theme, "section")}>Thinking</Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACING[1.5] }}>
-                {THINKING_LEVELS.map((level) => (
-                  <Pressable key={level} onPress={() => setThinking(thinking === level ? null : level)} accessibilityRole="radio" accessibilityState={{ checked: thinking === level }} style={{ paddingHorizontal: SPACING[2], paddingVertical: SPACING[1], borderRadius: RADIUS.md, borderWidth: 1, borderColor: thinking === level ? theme.colors.accent : theme.colors.border, backgroundColor: thinking === level ? tint(theme.colors.accent) : "transparent" }}>
-                    <Text style={text(theme, "label", thinking === level ? "foreground" : undefined)}>{level}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-            <Actions>
-              <Button theme={theme} label="Cancel" onPress={onClose} />
-              <Button theme={theme} label="Continue" tone="primary" disabled={!what} onPress={() => setConfirming(true)} />
-            </Actions>
-          </>
-        )}
+    <Modal title={`What ${name} runs on`} icon={<Icon name="Cpu" size={ICON_SIZE.md} color={theme.colors.foregroundMuted} />} open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
+      <Modal.Content scrollable={false} contentContainerStyle={{ padding: SPACING[4], gap: SPACING[3] }}>
+        <ModelPicker key={step.id} theme={theme} harness={harness} models={offered} error={error} chosen={model} thinking={level} onModel={(m) => choose(m, level)} onLevel={(m, l) => choose(m, l)} />
+        <Text style={text(theme, "label")}>It switches from its next turn and keeps its context. The harness stays the same while it lives.</Text>
+        <Actions>
+          <Button theme={theme} label="Cancel" onPress={onClose} />
+          <Button theme={theme} label="Switch" icon="Check" tone="primary" busy={step.busy} disabled={!change.model && !change.thinking} onPress={() => void step.run({ verb: "model", id: step.id, ...change }).then(onClose)} />
+        </Actions>
       </Modal.Content>
     </Modal>
   );
@@ -196,10 +169,10 @@ export function ReleaseDialog({ theme, held, open, step, onClose }: { theme: Plu
   );
 }
 
-export function StepInNotice({ theme, note, onDismiss }: { theme: PluginTheme; note: StepInNote; onDismiss: () => void }) {
+export function StepInNotice({ theme, note, onDismiss, inline }: { theme: PluginTheme; note: StepInNote; onDismiss: () => void; inline?: boolean }) {
   const colour = note.error ? theme.colors.statusDanger : theme.colors.foregroundMuted;
   return (
-    <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: SPACING[2], paddingHorizontal: SPACING[4], paddingVertical: SPACING[2], borderTopWidth: 1, borderTopColor: theme.colors.border, backgroundColor: note.error ? tint(theme.colors.statusDanger, "14") : theme.colors.surface0 }}>
+    <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: SPACING[2], paddingHorizontal: inline ? 0 : SPACING[4], paddingVertical: SPACING[2], borderTopWidth: inline ? 0 : 1, borderTopColor: theme.colors.border, backgroundColor: inline ? "transparent" : note.error ? tint(theme.colors.statusDanger, "14") : theme.colors.surface0 }}>
       <Icon name={note.error ? "TriangleAlert" : "Check"} size={ICON_SIZE.sm} color={colour} />
       <Text selectable style={[text(theme, "label"), { flex: 1, minWidth: 0, color: note.error ? theme.colors.statusDanger : theme.colors.foreground }]}>
         {note.text}

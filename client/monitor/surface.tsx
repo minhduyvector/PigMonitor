@@ -1,25 +1,28 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { ScrollView } from "@getpaseo/plugin/client/react-native";
-import { useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
-import { foldsOf, isHidden, NO_FOLDS, prune, setHidden, setTab, showAll, type Folds } from "../../shared/folds.ts";
+import { useRpc, useSettings, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { ScrollView } from "@getpaseo/plugin/client/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { View } from "react-native";
+import { foldsOf, isHidden, NO_FOLDS, prune, setHidden, setTab, showAll, type Folds, type SurfaceTab } from "../../shared/folds.ts";
+import type { Runs } from "../../shared/piggery/runs.ts";
 import { snapshot, viewSettings } from "../../shared/rpc.ts";
+import { askOfParams, nextOf } from "../../shared/screen.ts";
 import { readView, related, type Dir, type Row, type View as PigView } from "../../shared/piggery/view.ts";
-import { DetailDialog, type Index } from "./dialog.tsx";
-import { Header } from "./header.tsx";
 import { conversationsOf, HiddenProjects, SessionsPane } from "../sessions/sessions.tsx";
 import type { Navigation } from "../chat/chat-route.tsx";
 import { StoredPalette } from "../piggery/palette.tsx";
 import { StoredAvatars } from "../piggery/avatars.tsx";
 import { Notice } from "../piggery/notice.tsx";
-import { columnsFor } from "../piggery/row-layout.ts";
-import { TabBar } from "../kit/tab-bar.tsx";
-import { CHAT_SPLIT_MIN, SPACING, text } from "../kit/theme.ts";
+import { RunsContext } from "../piggery/runs.tsx";
+import { CHAT_SPLIT_MIN, SPACING } from "../kit/theme.ts";
 import { pollEvery, useNow, usePoll } from "../kit/poll.ts";
-import { type Handlers, Overview } from "./overview.tsx";
-import { itemsIn } from "./graph-layout.ts";
+import { Overview } from "./overview.tsx";
+import { treeOf } from "./graph-layout.ts";
 import { Graph } from "./graph.tsx";
+import { INSPECTOR_W, InspectorPane, InspectorSheet, type InspectorProps } from "./inspector.tsx";
+import { NeedsYou } from "./needs-you.tsx";
+import { TopBar } from "./top-bar.tsx";
+import { NO_TEMPLATES_STATE, TemplatesPane } from "../templates/templates-pane.tsx";
 
 function useView(dir: string | undefined) {
   const call = useRpc(snapshot);
@@ -28,15 +31,15 @@ function useView(dir: string | undefined) {
       const r = await call({ dir });
       if (!r.ok) return r;
       const v = readView(r.view);
-      return v.ok ? { ok: true as const, value: { view: v.view, dir: r.dir ?? dir, segments: r.segments ?? {} } } : v;
+      return v.ok ? { ok: true as const, value: { view: v.view, dir: r.dir ?? dir, segments: r.segments ?? {}, runs: r.runs ?? {} } } : v;
     },
     `view:${dir ?? ""}`,
     (v) => pollEvery((v?.view.summary.working ?? 0) + (v?.view.summary.waiting ?? 0) > 0),
   );
 }
 
-function indexOf(view: PigView): Index {
-  const out: Index = new Map();
+function indexOf(view: PigView): Map<string, Row> {
+  const out = new Map<string, Row>();
   for (const list of [view.all, view.closed]) for (const d of list.dirs) for (const b of d.blocks) for (const r of b.rows) out.set(r.id, r);
   return out;
 }
@@ -52,13 +55,12 @@ function useFolds(set: (f: Folds) => void, view: PigView | null) {
   const stored = useSettings(viewSettings);
   const latest = useRef({ stored, view });
   latest.current = { stored, view };
-  const restored = useRef(false);
+  const [restored, setRestored] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
-    if (stored.status === "ready" && !restored.current) {
-      restored.current = true;
-      set(foldsOf(stored.values));
-    }
+    if (restored || stored.status === "loading") return;
+    if (stored.status === "ready") set(foldsOf(stored.values));
+    setRestored(true);
   }, [stored.status]);
   useEffect(() => () => clearTimeout(timer.current), []);
   const change = (next: Folds) => {
@@ -70,80 +72,104 @@ function useFolds(set: (f: Folds) => void, view: PigView | null) {
       if (!(await s.save({ ...s.values, ...prune(next, (v?.tabs ?? []).map((t) => t.key)) }, s.revision))) await s.reload();
     }, 300);
   };
-  return { change };
+  return { change, restored };
 }
 
-export function Shell({ theme, compact, dir, empty, navigation, serverId }: { theme: PluginTheme; compact: boolean; dir?: string; empty: string; navigation?: Navigation; serverId?: string }) {
+const NO_RUNS: Runs = {};
+
+// The inspector stands beside the chart or the graph from this width on; below it, it opens over them.
+const PANE_MIN = 1060;
+
+export function Shell({ theme, dir, empty, params, navigation, serverId }: { theme: PluginTheme; dir?: string; empty: string; params?: Record<string, string>; navigation?: Navigation; serverId?: string }) {
   const { value: snap, error, at } = useView(dir);
   const view = snap?.view ?? null;
   const now = useNow(1000);
   const [width, setWidth] = useState(0);
   const [folds, setFolds] = useState<Folds>(NO_FOLDS);
-  const { change } = useFolds(setFolds, view);
+  const { change, restored } = useFolds(setFolds, view);
   const [opened, setOpened] = useState<string | null>(null);
-  const index = view ? indexOf(view) : new Map<string, Row>();
+  const [session, setSession] = useState("");
+  const [chatOpened, setChatOpened] = useState(false);
+  const [templates, setTemplates] = useState(NO_TEMPLATES_STATE);
+  const index = useMemo(() => (view ? indexOf(view) : new Map<string, Row>()), [view]);
+  const rows = useMemo(() => [...index.values()], [index]);
+  const tree = useMemo(() => (view ? treeOf(view) : null), [view]);
   const allDirs = view ? dirsOf(view, dir === undefined ? undefined : snap?.dir) : [];
   const dirs = allDirs.filter((d) => !isHidden(folds, d.path));
   const hidden = allDirs.length - dirs.length;
-  const hide = (path: string) => change(setHidden(folds, path, true));
   const unhide = () => change(showAll(folds));
-  const h: Handlers = { folds, change, open: setOpened, columns: columnsFor(width) };
   const whole = dir === undefined;
-  const graph = folds.tab === "graph";
-  const sessionsTab = folds.tab === "sessions";
-  const [session, setSession] = useState("");
+  const { tab } = folds;
+  const board = tab === "overview" || tab === "graph";
   const sessions = view ? conversationsOf(view, dirs) : [];
   const sessionId = sessions.some((c) => c.row.id === session) ? session : "";
-  const [chatOpened, setChatOpened] = useState(false);
-  const chatFillsPane = sessionsTab && chatOpened && sessionId !== "" && width < CHAT_SPLIT_MIN;
-  const graphCount = whole ? view?.tabs.find((t) => t.key === "")?.count : view ? itemsIn(view, dirs).length : undefined;
-  const tabs = [{ id: "overview" as const, label: "Overview" }, { id: "graph" as const, label: "Graph", count: graphCount }, { id: "sessions" as const, label: "Sessions", count: sessions.length }];
-  const tabBar = view ? <TabBar theme={theme} tabs={tabs} active={sessionsTab ? "sessions" : graph ? "graph" : "overview"} onPick={(t) => change(setTab(folds, t))} /> : null;
-  const topBar = view && !(chatFillsPane && !error) ? (
-    <View style={{ borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
-      <View style={{ gap: SPACING[2], paddingHorizontal: SPACING[4], paddingTop: SPACING[4], paddingBottom: SPACING[2] }}>
-        {error ? <Text style={text(theme, "label", "statusWarning")}>{`Showing the last read: ${error.message}`}</Text> : null}
-        {chatFillsPane ? null : tabBar}
-      </View>
-    </View>
-  ) : null;
+  const chatFillsPane = tab === "sessions" && chatOpened && sessionId !== "" && width < CHAT_SPLIT_MIN;
+  const goTo = (next: SurfaceTab) => {
+    if (next === "sessions" || next === "templates") setOpened(null);
+    change(setTab(folds, next));
+  };
+  const openSession = (id: string) => {
+    setSession(id);
+    setChatOpened(true);
+    goTo("sessions");
+  };
+  const openTemplate = (picked: string) => {
+    setTemplates((state) => ({ ...state, picked }));
+    goTo("templates");
+  };
+  const shownDirs = new Set(dirs.map((d) => d.path));
+  const waiting = view ? view.all.dirs.filter((d) => shownDirs.has(d.path)).flatMap((d) => d.blocks.flatMap((b) => b.rows)).filter((r) => r.status === "waiting" && (r.kind === "member" || r.kind === "solo")) : [];
+  const asked = useRef("");
+  const ask = params ? JSON.stringify(params) : "";
+  const ready = view !== null && restored;
+  useEffect(() => {
+    if (!ready || ask === "" || asked.current === ask) return;
+    asked.current = ask;
+    const { tab: wanted, agent, next } = askOfParams(params);
+    const target = agent ?? (next ? nextOf(waiting.map((r) => r.id), opened) : null);
+    const place = wanted ?? (target !== null && !board ? "overview" : null);
+    if (place !== null && place !== tab) goTo(place);
+    if (target !== null && index.has(target)) setOpened(target);
+  }, [ask, ready]);
+  const pane = board && opened !== null && width >= PANE_MIN;
+  const open = (id: string) => setOpened(pane && id === opened ? null : id);
+  const mainWidth = pane ? width - INSPECTOR_W : width;
+  const inspector = view && opened !== null ? ({ theme, view, index, id: opened, templateOf: (team) => (team ? tree?.templates.get(team) : undefined), navigation, serverId, onOpen: setOpened, onSession: tab === "sessions" ? undefined : openSession, onTemplate: openTemplate } satisfies InspectorProps) : null;
   return (
-    <StoredAvatars view={view}>
-      <View style={{ flex: 1, backgroundColor: theme.colors.surface0 }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-        {topBar}
-        {view && sessionsTab ? (
-          <SessionsPane theme={theme} view={view} dirs={dirs} width={width} selected={sessionId} opened={chatOpened} now={now} navigation={navigation} serverId={serverId} hidden={hidden} onSelect={setSession} onOpened={setChatOpened} onInfo={setOpened} onHide={hide} onShowHidden={unhide} />
-        ) : (
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: SPACING[6] }}>
-            <View>
-              {view ? (
-                <View style={{ paddingHorizontal: SPACING[4], paddingTop: SPACING[4] }}>
-                  <Header theme={theme} summary={view.summary} daemon={view.daemon} at={at} now={now} />
-                </View>
-              ) : null}
-              {error && !view ? <Notice theme={theme} kind={error.code} detail={error.message} /> : null}
-              {!view && !error ? <Notice theme={theme} kind="loading" /> : null}
-              {view && dirs.length === 0 ? <Notice theme={theme} kind="empty" detail={empty} /> : null}
-              {view && !graph ? (
-                <View style={{ paddingHorizontal: SPACING[4], paddingTop: SPACING[4] }}>
-                  <Overview theme={theme} view={view} segments={snap?.segments ?? {}} dirs={dirs} h={h} index={index} whole={whole} width={width} now={now} empty={empty} />
-                </View>
-              ) : null}
-              {view && hidden > 0 ? (
-                <View style={{ paddingHorizontal: SPACING[4] }}>
-                  <HiddenProjects theme={theme} count={hidden} onShow={unhide} />
-                </View>
-              ) : null}
-              {view && graph ? <Graph theme={theme} view={view} dirs={whole ? undefined : dirs} open={setOpened} /> : null}
+    <RunsContext.Provider value={snap?.runs ?? NO_RUNS}>
+      <StoredAvatars view={view}>
+        <View style={{ flex: 1, backgroundColor: theme.colors.surface0 }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+          {view && width > 0 && !(chatFillsPane && !error) ? <TopBar theme={theme} active={tab} onPick={goTo} summary={view.summary} daemon={view.daemon} at={at} now={now} width={width} error={error?.message ?? null} /> : null}
+          {error && !view ? <Notice theme={theme} kind={error.code} detail={error.message} /> : null}
+          {!view && !error ? <Notice theme={theme} kind="loading" /> : null}
+          {view && tab === "sessions" ? <SessionsPane theme={theme} view={view} dirs={dirs} width={width} selected={sessionId} opened={chatOpened} now={now} navigation={navigation} serverId={serverId} hidden={hidden} onSelect={setSession} onOpened={setChatOpened} onInfo={setOpened} onHide={(path) => change(setHidden(folds, path, true))} onShowHidden={unhide} /> : null}
+          {view && tab === "templates" ? <TemplatesPane theme={theme} view={view} width={width} state={templates} setState={setTemplates} /> : null}
+          {view && board ? (
+            <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
+              <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: SPACING[6] }}>
+                {waiting.length > 0 ? <NeedsYou theme={theme} view={view} rows={waiting} narrow={mainWidth < 640} navigation={navigation} serverId={serverId} onOpen={setOpened} onSession={openSession} /> : null}
+                {dirs.length === 0 ? <Notice theme={theme} kind="empty" detail={empty} /> : null}
+                {tab === "graph" ? <Graph theme={theme} view={view} dirs={whole ? undefined : dirs} selected={pane ? opened : null} open={open} /> : dirs.length > 0 ? <Overview theme={theme} view={view} segments={snap?.segments ?? {}} dirs={dirs} rows={rows} folds={folds} change={change} whole={whole} width={mainWidth} now={now} empty={empty} selected={pane ? opened : null} onOpen={open} /> : null}
+                {hidden > 0 ? (
+                  <View style={{ paddingHorizontal: SPACING[4] }}>
+                    <HiddenProjects theme={theme} count={hidden} onShow={unhide} />
+                  </View>
+                ) : null}
+              </ScrollView>
+              {pane && inspector ? <InspectorPane {...inspector} onClose={() => setOpened(null)} /> : null}
             </View>
-          </ScrollView>
-        )}
-        {view ? <DetailDialog theme={theme} view={view} index={index} root={opened} onClose={() => setOpened(null)} /> : null}
-      </View>
-    </StoredAvatars>
+          ) : null}
+          {inspector && !pane ? <InspectorSheet {...inspector} open onClose={() => setOpened(null)} /> : null}
+        </View>
+      </StoredAvatars>
+    </RunsContext.Provider>
   );
 }
 
-export function PigMonitorSurface({ theme, layout, navigation, host }: PluginSurfaceProps) {
-  return <StoredPalette><Shell theme={theme} compact={layout.compact} navigation={navigation} serverId={host.id} empty="Open an agent session, or ask one to make a team." /></StoredPalette>;
+export function PigMonitorSurface({ theme, navigation, host, params }: PluginScreenProps) {
+  return (
+    <StoredPalette>
+      <Shell theme={theme} params={params} navigation={navigation} serverId={host.id} empty="Open an agent session, or ask one to make a team." />
+    </StoredPalette>
+  );
 }

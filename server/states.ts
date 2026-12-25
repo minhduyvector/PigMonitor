@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { pruneHistories, recentSegments, recordSightings, sightingsOf, WIDEST_WINDOW_MS, type Histories, type Segment } from "../shared/piggery/segments.ts";
-import { readView } from "../shared/piggery/view.ts";
+import { readView, type View } from "../shared/piggery/view.ts";
 import type { Result } from "./piggery.ts";
 
 export const STATES_FILE = path.join(homedir(), ".paseo", "plugin-data", "pigmonitor", "states.json");
@@ -27,8 +27,10 @@ export class StateRecorder {
   private readonly loaded: Promise<void>;
   private readonly file: string;
   private readonly runPs: () => Promise<Result>;
+  private readonly onView: ((view: View) => void) | undefined;
 
-  constructor(file: string, runPs: () => Promise<Result>) {
+  constructor(file: string, runPs: () => Promise<Result>, onView?: (view: View) => void) {
+    this.onView = onView;
     this.file = file;
     this.runPs = runPs;
     this.loaded = this.load();
@@ -78,6 +80,7 @@ export class StateRecorder {
   private record(doc: Record<string, unknown>, at: number): void {
     const view = readView(doc);
     if (!view.ok) return;
+    this.onView?.(view.view);
     const { histories, changed } = recordSightings(this.histories, sightingsOf(view.view, at), at, WATCH_GAP_MS);
     this.histories = histories;
     if (changed || at - this.savedAt >= SAVE_SEEN_EVERY_MS) this.save(at);

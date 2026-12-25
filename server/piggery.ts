@@ -5,9 +5,8 @@ import path from "node:path";
 import { z } from "zod";
 import { TAIL_KINDS, TAIL_VERSION } from "../shared/piggery/view.ts";
 import { adminCall, type AdminResult } from "./admin.ts";
-import { loggedEventsOf, type LoggedEvent } from "./event-times.ts";
 
-export type Result = { ok: true; out: string } | { ok: false; code: "missing" | "down" | "older" | "failed"; error: string };
+export type Result = { ok: true; out: string } | { ok: false; code: "missing" | "down" | "older" | "failed"; error: string; out?: string };
 
 const TIMEOUT_MS = 5000;
 
@@ -19,9 +18,9 @@ export function piggeryHome(): string {
   return path.join(homedir(), ".piggery");
 }
 
-export function runPiggery(bin: string, args: string[], timeoutMs = TIMEOUT_MS): Promise<Result> {
+export function runPiggery(bin: string, args: string[], timeoutMs = TIMEOUT_MS, env: Record<string, string> = {}): Promise<Result> {
   return new Promise((resolve) => {
-    execFile(bin, [...args, "--no-start"], { timeout: timeoutMs, maxBuffer: 16 << 20, env: { ...process.env, NO_COLOR: "1" } }, (error, stdout, stderr) => {
+    execFile(bin, [...args, "--no-start"], { timeout: timeoutMs, maxBuffer: 16 << 20, env: { ...process.env, NO_COLOR: "1", ...env } }, (error, stdout, stderr) => {
       if (!error) return resolve({ ok: true, out: stdout });
       const err = error as NodeJS.ErrnoException & { killed?: boolean };
       const said = String(stderr).trim();
@@ -36,7 +35,7 @@ export function runPiggery(bin: string, args: string[], timeoutMs = TIMEOUT_MS):
         return resolve({ ok: false, code: "older", error: `The piggery at "${bin}" is older than this plugin (it has no --${flag}). Update piggery, or point the PigMonitor setting at a newer one.` });
       }
       if (err.killed) return resolve({ ok: false, code: "failed", error: `piggery did not answer within ${timeoutMs / 1000}s.` });
-      resolve({ ok: false, code: "failed", error: said || err.message });
+      resolve({ ok: false, code: "failed", error: said || err.message, out: stdout });
     });
   });
 }
@@ -75,9 +74,9 @@ export async function psViewDoc(bin: string): Promise<{ ok: true; view: Record<s
   return { ok: true, view: PsView.parse(parsedJson(r.out)) };
 }
 
-export async function psEvents(bin: string): Promise<LoggedEvent[] | null> {
+export async function psJson(bin: string): Promise<string | null> {
   const r = await runPiggery(bin, ["ps", "--json"]);
-  return r.ok ? loggedEventsOf(r.out) : null;
+  return r.ok ? r.out : null;
 }
 
 export async function tailView(bin: string, id: string, lines: number): Promise<{ ok: true; lines: TailLine[] } | Failed> {
@@ -96,7 +95,7 @@ export async function abort(bin: string, id: string): Promise<{ ok: true } | Fai
   return r.ok ? { ok: true } : r;
 }
 
-export type StepIn = { verb: "kill" | "resume" | "release"; id: string } | { verb: "model"; id: string; model?: string; thinking?: string };
+export type StepIn = { verb: "kill" | "resume" | "release" | "retry" | "reload"; id: string } | { verb: "model"; id: string; model?: string; thinking?: string };
 
 export function stepInArgs(input: StepIn): string[] | null {
   if (input.verb !== "model") return [input.verb, input.id];

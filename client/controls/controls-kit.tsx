@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon } from "@getpaseo/plugin/client/react-native";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions, type PressableStateCallbackType, type TextStyle, type ViewStyle } from "react-native";
 import { hostColours, mix, SPACING } from "../kit/theme.ts";

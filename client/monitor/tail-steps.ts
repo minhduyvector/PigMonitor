@@ -24,3 +24,17 @@ export function tailSteps(lines: readonly TailLine[]): TailStep[] {
 export function tailWords(text: string): string {
   return text.replace(/^[^\p{L}\p{N}]+/u, "");
 }
+
+const VERBS: Record<string, string> = { bash: "run", shell: "run", read: "read", edit: "edit", multiedit: "edit", write: "write", grep: "find", glob: "find", find: "find", ls: "list", webfetch: "open", websearch: "search", fetch: "open", task: "agent", agent: "agent" };
+
+// One short word for what a step is: what the agent did with a tool, what it said, or what it was told.
+export function tailVerb(step: TailStep): string {
+  if (step.kind === "tool") {
+    const name = tailWords(step.line.text).trim();
+    return VERBS[name.toLowerCase()] ?? (name.split("__").pop() || "tool");
+  }
+  if (step.kind === "text") return "say";
+  if (step.kind === "user") return "told";
+  if (step.kind === "error" || step.kind === "warning") return step.kind === "error" ? "error" : "note";
+  return "";
+}

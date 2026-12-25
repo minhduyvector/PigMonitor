@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { roleColour } from "./mail.ts";
+import { HUMAN, roleColour } from "./mail.ts";
 import type { RoleKey } from "./palette.ts";
 import { PERSON_HARNESS, type View } from "./view.ts";
 
@@ -43,11 +43,12 @@ export const AvatarSettings = z.object({
   mode: z.enum(AVATAR_MODES).default("auto"),
   libraries: z.object(Object.fromEntries(AVATAR_GROUPS.map((group) => [group, RoleLibrary.default(EMPTY_LIBRARY)])) as Record<AvatarGroupKey, z.ZodDefault<typeof RoleLibrary>>).default(emptyLibraries),
   assigned: z.record(z.string(), z.string()).default({}),
+  builtIn: z.boolean().default(true),
 });
 
 export type AvatarSettings = z.output<typeof AvatarSettings>;
 
-export const DEFAULT_AVATAR_SETTINGS: AvatarSettings = { mode: "auto", libraries: emptyLibraries(), assigned: {} };
+export const DEFAULT_AVATAR_SETTINGS: AvatarSettings = { mode: "auto", libraries: emptyLibraries(), assigned: {}, builtIn: true };
 
 export type AvatarPerson = { id: string; role: string | undefined; joinedAt?: number; name?: string; team?: string; teamId?: string; live?: boolean; solo?: boolean };
 
@@ -174,6 +175,41 @@ function showPicks(groups: readonly AvatarGroup[], settings: AvatarSettings): Av
     }
   }
   return { settings, avatars, changed: false, needsPick };
+}
+
+export interface BuiltInAvatar {
+  group: AvatarGroupKey;
+  index: number;
+}
+
+// Which built-in picture stands in for each person. It is worked out, not stored: in order of arrival, so nobody's changes when someone joins, and no two of a role in one team, or of the solo sessions, share one while any is free. Solo sessions come and go, so each starts from a place of its own.
+// A role PigMonitor does not know is drawn as a peer.
+export function builtInAvatars(people: readonly AvatarPerson[], sizes: Readonly<Record<AvatarGroupKey, number>>): ReadonlyMap<string, BuiltInAvatar> {
+  const out = new Map<string, BuiltInAvatar>();
+  const groups = new Map<string, { group: AvatarGroupKey; teamId: string; people: AvatarPerson[] }>();
+  for (const person of people) {
+    if (person.role === HUMAN) continue;
+    const group = groupKeyOf(person) ?? "peer";
+    const teamId = person.solo ? "" : (person.teamId ?? "");
+    const key = `${group}\n${teamId}`;
+    const known = groups.get(key);
+    if (known) known.people.push(person);
+    else groups.set(key, { group, teamId, people: [person] });
+  }
+  for (const { group, teamId, people: list } of groups.values()) {
+    if (sizes[group] === 0) continue;
+    const size = sizes[group];
+    const start = spread(teamId) % size;
+    const used = new Set<number>();
+    list.sort(byArrival).forEach((person, i) => {
+      let index = person.solo ? spread(person.id) % size : (start + i) % size;
+      if (used.size === size) used.clear();
+      while (used.has(index)) index = (index + 1) % size;
+      used.add(index);
+      out.set(person.id, { group, index });
+    });
+  }
+  return out;
 }
 
 function teamsOf(group: readonly AvatarPerson[]): AvatarPerson[][] {

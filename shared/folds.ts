@@ -1,4 +1,4 @@
-export type SurfaceTab = "overview" | "graph" | "sessions";
+export type SurfaceTab = "overview" | "graph" | "sessions" | "templates";
 
 export interface Folds {
   teams: Record<string, boolean>;
@@ -9,7 +9,7 @@ export interface Folds {
 
 export type StoredFolds = Partial<Omit<Folds, "tab"> & { tab: string }>;
 
-const SURFACE_TABS: readonly SurfaceTab[] = ["overview", "graph", "sessions"];
+const SURFACE_TABS: readonly SurfaceTab[] = ["overview", "graph", "sessions", "templates"];
 
 const RETIRED_TABS: Record<string, SurfaceTab> = { board: "graph", mail: "overview" };
 

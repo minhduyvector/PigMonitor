@@ -9,8 +9,8 @@ import contribute, { avatarsDirOf, OBSERVE_ONLY_REFUSAL, statesFileOf } from "..
 import { STATES_FILE } from "./states.ts";
 import * as rpc from "../shared/rpc.ts";
 
-const CHANGES = ["pigmonitor.send", "pigmonitor.stop", "pigmonitor.step-in", "pigmonitor.rewind", "pigmonitor.agent-config", "pigmonitor.resume", "pigmonitor.upload"];
-const LOOKS = ["pigmonitor.snapshot", "pigmonitor.tail", "pigmonitor.mail", "pigmonitor.transcript", "pigmonitor.image", "pigmonitor.prompt-images", "pigmonitor.person", "pigmonitor.sessions", "pigmonitor.paseo-links", "pigmonitor.forge-search", "pigmonitor.dir-suggest", "pigmonitor.checkout-remote", "pigmonitor.dictation-status", "pigmonitor.transcribe", "pigmonitor.notify-status", "pigmonitor.timeline-prompts", "pigmonitor.timeline-search", "pigmonitor.usage-reports", "pigmonitor.models"];
+const CHANGES = ["pigmonitor.send", "pigmonitor.stop", "pigmonitor.step-in", "pigmonitor.rewind", "pigmonitor.agent-config", "pigmonitor.resume", "pigmonitor.upload", "pigmonitor.harnesses", "pigmonitor.role-pins-save", "pigmonitor.template-prompt-save", "pigmonitor.template-limits-save", "pigmonitor.template-duplicate"];
+const LOOKS = ["pigmonitor.snapshot", "pigmonitor.tail", "pigmonitor.mail", "pigmonitor.transcript", "pigmonitor.image", "pigmonitor.prompt-images", "pigmonitor.person", "pigmonitor.sessions", "pigmonitor.paseo-links", "pigmonitor.forge-search", "pigmonitor.dir-suggest", "pigmonitor.checkout-remote", "pigmonitor.dictation-status", "pigmonitor.transcribe", "pigmonitor.notify-status", "pigmonitor.timeline-prompts", "pigmonitor.timeline-search", "pigmonitor.usage-reports", "pigmonitor.models", "pigmonitor.templates", "pigmonitor.harness-models", "pigmonitor.role-pins-preview", "pigmonitor.template-prompt", "pigmonitor.template-compare"];
 const OWN_DATA = ["pigmonitor.avatar-upload", "pigmonitor.avatar-image", "pigmonitor.avatar-delete"];
 
 test("an observe-only daemon refuses every RPC that changes something and never joins piggery as the person", async () => {

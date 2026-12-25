@@ -1,11 +1,12 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
-import { Icon, useToast } from "@getpaseo/plugin/client/react-native";
+import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Usage } from "../../shared/stream/context-meter.ts";
 import type { Conversation } from "../sessions/conversations.ts";
 import type { MailMessage } from "../../shared/piggery/mail.ts";
+import { useRun } from "../piggery/runs.tsx";
 import { paseoBusyOf, sendTargetOf, stepInsOf, turnOf, withPaseoBusy, type ChatRoute } from "../../shared/chat/chat-route.ts";
 import { mail, type AttachmentData, type ImageData } from "../../shared/rpc.ts";
 import { replyTarget, type Me } from "../../shared/piggery/mail.ts";
@@ -136,12 +137,13 @@ export function Chat({ theme, item, all, me, chat, onSent, onPick, onBack, onInf
 
 function ChatPane({ theme, item, all, me, chat, route, timeline, onSent, onPick, onBack, onInfo }: { theme: PluginTheme; item: Conversation; all: Conversation[]; me: Me | null; chat: ChatRouting; route: ChatRoute; timeline: AgentTimeline | null; onSent: () => void; onPick: (id: string) => void; onBack?: () => void; onInfo: () => void }) {
   const turn = turnOf(item.row);
+  const run = useRun(item.row.id);
   const stop = useStop(item.row.id, route, turn.active);
   const [heldBump, setHeldBump] = useState(0);
   const held = useHeld(item.row.id, heldBump);
   const step = useStepIn(item.row.name, () => setHeldBump((n) => n + 1));
   const [dialog, setDialog] = useState<StepInDialog>(null);
-  const steps = stepInItems(theme, stepInsOf(item.row, chat.participant(item.row.id)), held.length, step.busy, setDialog);
+  const steps = stepInItems(theme, stepInsOf(item.row, chat.participant(item.row.id)), held.length, step.busy, setDialog, (verb) => void step.run({ verb, id: item.row.id }));
   const target = { ...step, id: item.row.id };
   const [bump, setBump] = useState(0);
   const paseo = usePaseo();
@@ -179,7 +181,7 @@ function ChatPane({ theme, item, all, me, chat, route, timeline, onSent, onPick,
         <ThroughGate theme={theme} gate={gateOf(item, all)} stop={stop} onPick={onPick} trailing={timeline ? undefined : <SessionContextMeter theme={theme} usage={logUsage} status={turn.meterStatus} isCompactLayout={false} />} />
       )}
       <KillDialog theme={theme} name={item.row.name} open={dialog === "kill"} step={target} onClose={() => setDialog(null)} />
-      <ModelDialog theme={theme} name={item.row.name} current={item.row.model} open={dialog === "model"} step={target} onClose={() => setDialog(null)} />
+      <ModelDialog theme={theme} name={item.row.name} harness={item.row.harness ?? ""} current={run.model ?? item.row.model} thinking={run.thinking} open={dialog === "model"} step={target} onClose={() => setDialog(null)} />
       <ResumeDialog theme={theme} name={item.row.name} open={dialog === "resume"} step={target} onClose={() => setDialog(null)} />
       <ReleaseDialog theme={theme} held={held} open={dialog === "release"} step={step} onClose={() => setDialog(null)} />
     </KeyboardAvoidingPane>

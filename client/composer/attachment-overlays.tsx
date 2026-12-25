@@ -1,6 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/react-native";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { useCallback, useState } from "react";
 import type { ComposerAttachment } from "./attachment.ts";
 import { attachmentChoices, type AttachmentChoiceId } from "./attachment-menu.ts";

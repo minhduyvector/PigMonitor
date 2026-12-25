@@ -1,6 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
-import { Icon, Modal, useToast } from "@getpaseo/plugin/client/react-native";
+import { Icon, Modal, useToast } from "@getpaseo/plugin/client/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { buildSelectorProviders, filterSelectableModels, resolveAgentModelSelection, selectorOpenRefetchDecision, shortModelLabel, type SelectorProvider } from "./model-selection.ts";

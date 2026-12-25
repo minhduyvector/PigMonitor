@@ -1,78 +1,36 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon, Modal, ScrollView, useToast } from "@getpaseo/plugin/client/react-native";
+import { Icon, Modal, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useState } from "react";
-import { Pressable, Text, TextInput, View, type PressableStateCallbackType } from "react-native";
+import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
 import { matches, passes, projectsOf, SOLO_KEY, type Conversation, type Filter, type Group, type Project } from "./conversations.ts";
 import { ageShort } from "../../shared/format.ts";
-import type { Status } from "../../shared/piggery/view.ts";
 import { Chip } from "../kit/badge.tsx";
-import { paint, statusColour, usePalette } from "../piggery/palette.tsx";
+import { Field } from "../kit/field.tsx";
+import { Tag, Unread } from "../monitor/chart.tsx";
+import { usePalette } from "../piggery/palette.tsx";
 import { AvatarStack, RoleAvatar } from "../piggery/role.tsx";
-import { STATUS_WORD, StatusDot, StatusPill } from "../piggery/status.tsx";
+import { StatusMark } from "../piggery/status.tsx";
+import { stateWord } from "../piggery/words.ts";
 import { hovered, PressRow } from "../kit/press.tsx";
-import { AVATAR_LG, cardSurfaces, ICON_SIZE, ink, RADIUS, ROW_CHAT, ROW_MIN, SPACING, text, tint } from "../kit/theme.ts";
-import { TreeGuides, treeIndent, treeSpotsOf, type TreeSpot } from "../kit/tree.tsx";
-import { NotifyHint } from "../settings/notify.tsx";
+import { accentInk, AVATAR_LG, ICON_SIZE, ink, MONO, RADIUS, ROW_CHAT, ROW_MIN, SPACING, text } from "../kit/theme.ts";
+import { treeSpotsOf, type TreeSpot } from "../kit/tree-spots.ts";
+import { TreeGuides, treeIndent } from "../kit/tree.tsx";
 import type { ProjectActions } from "./project.tsx";
 
-const BAR = 3;
-const RING_GAP = 3;
 const PARENT_REACH = (ROW_CHAT - AVATAR_LG) / 2 + 3;
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "live", label: "Live" },
   { id: "waiting", label: "Needs you" },
-  { id: "gone", label: "Ended" },
+  { id: "gone", label: "Exited" },
 ];
-
-// TavrixUI's Text Field: the face colour with a hairline edge, so it reads as a field on any surface.
-function SearchBox({ theme, value, onChange }: { theme: PluginTheme; value: string; onChange: (value: string) => void }) {
-  const surfaces = cardSurfaces(theme);
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[2], paddingHorizontal: 10, height: 34, borderRadius: RADIUS.lg, backgroundColor: surfaces.face, borderWidth: 1, borderColor: theme.colors.border }}>
-      <Icon name="Search" size={ICON_SIZE.sm} color={theme.colors.foregroundMuted} />
-      <TextInput
-        value={value}
-        onChangeText={onChange}
-        placeholder="Search sessions"
-        placeholderTextColor={theme.colors.foregroundMuted}
-        accessibilityLabel="Search sessions"
-        autoCapitalize="none"
-        autoCorrect={false}
-        style={[text(theme, "rowTitle"), { flex: 1, minWidth: 0, paddingVertical: 0 }]}
-      />
-      {value ? (
-        <Pressable onPress={() => onChange("")} accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={SPACING[2]}>
-          <Icon name="X" size={ICON_SIZE.sm} color={theme.colors.foregroundMuted} />
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
-
-function StatusRing({ theme, status }: { theme: PluginTheme; status: Status }) {
-  const palette = usePalette(theme);
-  const size = AVATAR_LG + RING_GAP * 2;
-  return <View style={{ position: "absolute", left: -RING_GAP, top: -RING_GAP, width: size, height: size, borderRadius: size / 2, borderWidth: 1.5, borderColor: tint(statusColour(palette, status), "99") }} />;
-}
-
-function UnreadBadge({ theme, count }: { theme: PluginTheme; count: number }) {
-  const palette = usePalette(theme);
-  return (
-    <View style={{ minWidth: 20, height: 20, paddingHorizontal: SPACING[1.5], borderRadius: 10, backgroundColor: palette.mail, alignItems: "center", justifyContent: "center" }} accessibilityLabel={`${count} unread`}>
-      <Text style={{ fontSize: 11, lineHeight: 13, fontWeight: "600", color: theme.colors.surface0, fontVariant: ["tabular-nums"] }}>{count > 99 ? "99+" : String(count)}</Text>
-    </View>
-  );
-}
 
 function ConversationRow({ theme, item, spot, selected, now, onPress }: { theme: PluginTheme; item: Conversation; spot: TreeSpot; selected: boolean; now: number; onPress: () => void }) {
   const palette = usePalette(theme);
   const { row } = item;
   const dim = row.dim === true || row.status === "gone";
   const busy = !dim && (row.status === "working" || row.status === "waiting");
-  const colour = dim ? theme.colors.foregroundMuted : paint(palette, row.role, row.id);
-  const surfaces = cardSurfaces(theme);
-  // Like TavrixUI's Agent Inbox: rows are calm, the chosen one is a raised card.
+  const { surface1, surface2, foregroundMuted } = theme.colors;
   const style = (state: PressableStateCallbackType) => ({
     flexDirection: "row" as const,
     alignItems: "center" as const,
@@ -81,40 +39,33 @@ function ConversationRow({ theme, item, spot, selected, now, onPress }: { theme:
     paddingLeft: treeIndent(spot.depth),
     paddingRight: SPACING[3],
     paddingVertical: SPACING[2],
-    borderRadius: RADIUS.lg + 2,
-    borderWidth: 1,
-    borderColor: selected ? surfaces.edge : "transparent",
-    backgroundColor: selected ? surfaces.face : state.pressed || hovered(state) ? surfaces.fill : "transparent",
+    backgroundColor: selected ? surface2 : state.pressed || hovered(state) ? surface1 : "transparent",
   });
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`${row.name}, ${STATUS_WORD[row.status]}${item.preview ? `, ${item.preview}` : ""}`} style={style}>
-      <TreeGuides theme={theme} spot={spot} colour={colour} reach={PARENT_REACH} />
-      {selected ? <View style={{ position: "absolute", left: 0, top: 10, bottom: 10, width: BAR, borderRadius: BAR / 2, backgroundColor: colour }} /> : null}
-      <View style={{ width: AVATAR_LG, height: AVATAR_LG }}>
-        {busy ? <StatusRing theme={theme} status={row.status} /> : null}
-        <RoleAvatar theme={theme} name={row.name} role={row.role} id={row.id} size={AVATAR_LG} dim={dim} />
-        <StatusDot theme={theme} status={row.status} dim={dim} />
-      </View>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`${row.name}, ${stateWord(row)}${item.preview ? `, ${item.preview}` : ""}`} style={style}>
+      <TreeGuides theme={theme} spot={spot} reach={PARENT_REACH} />
+      {selected ? <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 2, backgroundColor: accentInk(theme) }} /> : null}
+      <RoleAvatar theme={theme} name={row.name} role={row.role} id={row.id} size={AVATAR_LG} dim={dim} />
       <View style={{ flex: 1, minWidth: 0, gap: SPACING[0.5] }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[1.5] }}>
           <Text style={[text(theme, "rowTitle", dim ? "foregroundMuted" : "foreground"), { fontWeight: "600", flexShrink: 1, minWidth: 0 }]} numberOfLines={1}>
             {row.name}
           </Text>
-          <Text style={[text(theme, "label"), { color: ink(theme, colour), flexShrink: 0 }]} numberOfLines={1}>
+          <Text style={[text(theme, "label"), { flexShrink: 0 }]} numberOfLines={1}>
             {row.role ?? "solo"}
           </Text>
-          {row.gate ? <Icon name="DoorOpen" size={11} color={theme.colors.foregroundMuted} /> : null}
+          {row.gate ? <Icon name="DoorOpen" size={11} color={foregroundMuted} /> : null}
           <View style={{ flex: 1 }} />
-          <StatusPill theme={theme} status={row.status} word={STATUS_WORD[row.status]} dim={dim} />
-          {item.at !== undefined ? (
-            <Text style={[text(theme, "label"), { fontVariant: ["tabular-nums"], flexShrink: 0, color: row.unacked > 0 ? theme.colors.accent : theme.colors.foregroundMuted }]}>{ageShort(item.at, now)}</Text>
-          ) : null}
+          <StatusMark theme={theme} status={row.status} dim={dim} size={6} />
+          <Text style={[text(theme, "label"), { flexShrink: 0, fontVariant: ["tabular-nums"], color: busy ? ink(theme, palette[row.status]) : foregroundMuted }]} numberOfLines={1}>
+            {busy ? stateWord(row) : item.at !== undefined ? ageShort(item.at, now) : stateWord(row)}
+          </Text>
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[2] }}>
           <Text style={[text(theme, "meta"), { flex: 1, minWidth: 0, fontSize: 13, lineHeight: 18 }]} numberOfLines={1}>
             {item.preview}
           </Text>
-          {row.unacked > 0 ? <UnreadBadge theme={theme} count={row.unacked} /> : null}
+          {row.unacked > 0 ? <Unread theme={theme} count={row.unacked} /> : null}
         </View>
       </View>
     </Pressable>
@@ -172,7 +123,7 @@ function ProjectMenu({ theme, project, open, collapsed, actions, onToggle, onClo
       <Modal.Content contentContainerStyle={{ padding: SPACING[2], gap: 0 }}>
         <View style={{ paddingHorizontal: SPACING[2], paddingVertical: SPACING[1.5], gap: SPACING[0.5] }}>
           <Text style={text(theme, "label")}>Path</Text>
-          <Text style={[text(theme, "meta", "foreground"), { fontFamily: "monospace" }]} selectable>
+          <Text style={[text(theme, "meta", "foreground"), { fontFamily: MONO }]} selectable>
             {project.path}
           </Text>
         </View>
@@ -197,30 +148,32 @@ function ProjectHead({ theme, project, collapsed, actions, onToggle }: { theme: 
   const items = project.groups.flatMap((g) => g.items);
   const live = items.some((c) => c.row.status !== "gone");
   return (
-    <View style={{ marginTop: SPACING[3], marginBottom: SPACING[1] }}>
-      <Pressable
-        onPress={onToggle}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: !collapsed }}
-        accessibilityLabel={`${collapsed ? "Expand" : "Collapse"} ${project.name}, ${project.label}`}
-        style={(state) => ({ flexDirection: "row", alignItems: "center", gap: SPACING[1.5], minHeight: 32, paddingLeft: SPACING[1.5], paddingRight: SPACING[1], borderRadius: RADIUS.md, backgroundColor: state.pressed ? theme.colors.surface2 : cardSurfaces(theme).fill })}
-      >
-        {(state) => (
-          <>
-            <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={ICON_SIZE.sm} color={theme.colors.foregroundMuted} />
-            <Text accessibilityRole="header" style={[text(theme, "section"), { color: live ? theme.colors.foreground : theme.colors.foregroundMuted, flexShrink: 0 }]} numberOfLines={1}>
-              {project.name}
-            </Text>
-            <Text style={[text(theme, "label"), { flex: 1, minWidth: 0, opacity: hovered(state) ? 1 : 0 }]} numberOfLines={1} ellipsizeMode="head">
-              {project.label}
-            </Text>
-            <Text style={[text(theme, "label"), { fontVariant: ["tabular-nums"], flexShrink: 0 }]}>{countText(items)}</Text>
-            <HeadButton theme={theme} icon={actions.busy === "agent" ? "Loader" : "Plus"} label={`New agent in ${project.name}`} onPress={() => void actions.newAgent(project.path)} />
-            <HeadButton theme={theme} icon={actions.busy === "terminal" ? "Loader" : "SquareTerminal"} label={`New terminal in ${project.name}`} onPress={() => void actions.newTerminal(project.path)} />
-            <HeadButton theme={theme} icon="EllipsisVertical" label={`${project.name} menu`} onPress={() => setMenu(true)} />
-          </>
-        )}
-      </Pressable>
+    <View>
+      <View style={{ flexDirection: "row", alignItems: "center", minHeight: 36, paddingRight: SPACING[1.5], borderTopWidth: 1, borderBottomWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
+        <Pressable
+          onPress={onToggle}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: !collapsed }}
+          accessibilityLabel={`${collapsed ? "Expand" : "Collapse"} ${project.name}, ${project.label}`}
+          style={(state) => ({ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", alignSelf: "stretch", gap: SPACING[1.5], paddingLeft: SPACING[3], paddingRight: SPACING[1.5], backgroundColor: state.pressed ? theme.colors.surface2 : "transparent" })}
+        >
+          {(state) => (
+            <>
+              <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={ICON_SIZE.sm} color={theme.colors.foregroundMuted} />
+              <Text accessibilityRole="header" style={[text(theme, "section"), { color: live ? theme.colors.foreground : theme.colors.foregroundMuted, flexShrink: 0 }]} numberOfLines={1}>
+                {project.name}
+              </Text>
+              <Text style={[text(theme, "label"), { flex: 1, minWidth: 0, opacity: hovered(state) ? 1 : 0 }]} numberOfLines={1} ellipsizeMode="head">
+                {project.label}
+              </Text>
+              <Text style={[text(theme, "label"), { fontVariant: ["tabular-nums"], flexShrink: 0 }]}>{countText(items)}</Text>
+            </>
+          )}
+        </Pressable>
+        <HeadButton theme={theme} icon={actions.busy === "agent" ? "Loader" : "Plus"} label={`New agent in ${project.name}`} onPress={() => void actions.newAgent(project.path)} />
+        <HeadButton theme={theme} icon={actions.busy === "terminal" ? "Loader" : "SquareTerminal"} label={`New terminal in ${project.name}`} onPress={() => void actions.newTerminal(project.path)} />
+        <HeadButton theme={theme} icon="EllipsisVertical" label={`${project.name} menu`} onPress={() => setMenu(true)} />
+      </View>
       <ProjectMenu theme={theme} project={project} open={menu} collapsed={collapsed} actions={actions} onToggle={onToggle} onClose={() => setMenu(false)} />
     </View>
   );
@@ -235,14 +188,14 @@ function GroupHead({ theme, group, collapsed, onToggle }: { theme: PluginTheme; 
       accessibilityRole="button"
       accessibilityState={{ expanded: !collapsed }}
       accessibilityLabel={`${collapsed ? "Expand" : "Collapse"} ${group.label}${template ? ` ${template}` : ""}`}
-      style={(state) => ({ flexDirection: "row", alignItems: "center", gap: SPACING[1.5], paddingLeft: SPACING[3] + 22 + SPACING[2] - 12 - SPACING[1.5], paddingRight: SPACING[3], paddingTop: SPACING[2], paddingBottom: SPACING[0.5], borderRadius: RADIUS.md, backgroundColor: state.pressed ? theme.colors.surface2 : hovered(state) ? theme.colors.surface1 : "transparent" })}
+      style={(state) => ({ flexDirection: "row", alignItems: "center", gap: SPACING[1.5], minHeight: 32, paddingHorizontal: SPACING[3], backgroundColor: state.pressed ? theme.colors.surface2 : hovered(state) ? theme.colors.surface1 : "transparent" })}
     >
       <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={12} color={theme.colors.foregroundMuted} />
-      <Icon name={group.icon} size={11} color={theme.colors.foregroundMuted} />
-      <Text style={[text(theme, "label"), { fontWeight: "600", flexShrink: 1 }]} numberOfLines={1}>
+      <Text style={[text(theme, "label", "foreground"), { fontWeight: "600", flexShrink: 1 }]} numberOfLines={1}>
         {group.label}
       </Text>
-      {template ? <Text style={text(theme, "label")} numberOfLines={1}>{template}</Text> : null}
+      {template ? <Tag theme={theme} label={template} /> : null}
+      <View style={{ flex: 1 }} />
       {collapsed ? <AvatarStack theme={theme} people={members} /> : null}
       <Text style={[text(theme, "label"), { fontVariant: ["tabular-nums"] }]}>{countText(group.items)}</Text>
     </Pressable>
@@ -265,19 +218,14 @@ export function ConversationList({ theme, items, selected, now, actions, hidden,
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <View style={{ gap: SPACING[2], paddingHorizontal: SPACING[3], paddingTop: SPACING[3], paddingBottom: SPACING[2] }}>
-        <SearchBox theme={theme} value={query} onChange={setQuery} />
+        <Field theme={theme} label="Search sessions" icon="Search" placeholder="Search sessions" value={query} onChange={setQuery} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexDirection: "row", gap: SPACING[1.5] }}>
           {filters.map((f) => (
             <Chip key={f.id} theme={theme} label={f.label} count={count(f.id)} on={filter === f.id} onPress={() => setFilter(f.id)} />
           ))}
         </ScrollView>
       </View>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: SPACING[1.5], paddingBottom: SPACING[6] }}>
-        {filter === "waiting" ? (
-          <View style={{ paddingHorizontal: SPACING[1.5], paddingBottom: SPACING[2] }}>
-            <NotifyHint theme={theme} />
-          </View>
-        ) : null}
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: SPACING[6] }}>
         {shown.length === 0 ? (
           <View style={{ padding: SPACING[4], gap: SPACING[1] }}>
             <Text style={text(theme, "rowTitle")}>No session matches</Text>
@@ -316,7 +264,7 @@ export function HiddenProjects({ theme, count, onShow }: { theme: PluginTheme; c
       <Text style={[text(theme, "label"), { flex: 1, minWidth: 0 }]} numberOfLines={1}>
         {`${count} hidden ${count === 1 ? "project" : "projects"}`}
       </Text>
-      <Text style={[text(theme, "label"), { color: theme.colors.accent, fontWeight: "600" }]}>Show</Text>
+      <Text style={[text(theme, "label"), { color: accentInk(theme), fontWeight: "600" }]}>Show</Text>
     </PressRow>
   );
 }

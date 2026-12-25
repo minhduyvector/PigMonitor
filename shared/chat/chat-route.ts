@@ -87,14 +87,20 @@ export interface StepIns {
   kill: boolean;
   model: boolean;
   resume: boolean;
+  retry: boolean;
+  reload: boolean;
 }
 
 export function stepInsOf(row: Pick<Row, "kind" | "actions">, participant: ParticipantRecord | undefined): StepIns {
   const stopped = participant?.state === "gone" || participant?.state === "parked";
+  // piggery runs it and its team is open: only such a worker can be started again, sent on, or reloaded.
+  const run = row.kind === "member" && participant?.mode === "headless" && !participant.teamClosed;
   return {
     kill: row.actions?.kill === true,
     model: row.actions?.pick === true,
-    resume: row.kind === "member" && participant?.mode === "headless" && !participant.teamClosed && stopped,
+    resume: run && stopped,
+    retry: run && participant.state === "idle",
+    reload: run && !stopped,
   };
 }
 

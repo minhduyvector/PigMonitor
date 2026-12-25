@@ -1,17 +1,19 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon, Modal, ScrollView } from "@getpaseo/plugin/client/react-native";
+import { Icon, Modal, ScrollView } from "@getpaseo/plugin/client/ui";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Column, Dir, Row, Task, View as PigView } from "../../shared/piggery/view.ts";
-import { Legend } from "../kit/panel.tsx";
 import { AvatarStack } from "../piggery/role.tsx";
 import { Chip } from "../kit/badge.tsx";
-import { paint, statusColour, usePalette } from "../piggery/palette.tsx";
+import { workingWords } from "../piggery/words.ts";
+import { Segment } from "../kit/field.tsx";
+import { Dots } from "../kit/dots.tsx";
+import { Tag } from "./chart.tsx";
 import { Appear, isFresh, Light } from "../kit/motion.tsx";
 import { PressRow } from "../kit/press.tsx";
 import { AgentCard } from "../piggery/row.tsx";
 import { MultiSelect, Select } from "../kit/select.tsx";
-import { CARD_RADIUS, ICON_SIZE, ORG_CARD, RADIUS, ROW_MIN, SPACING, text, tint } from "../kit/theme.ts";
+import { accentInk, CARD_RADIUS, ICON_SIZE, ORG_CARD, RADIUS, ROW_MIN, SPACING, text, tint } from "../kit/theme.ts";
 import { graphOf, handoffsIn, type Item, itemsIn, type Node, type Seen, type Tree, treeOf } from "./graph-layout.ts";
 
 const TEAM_CHIPS_MAX = 5;
@@ -38,16 +40,7 @@ function countWords(items: Item[], columns: Column[]): string {
     .map((c) => ({ n: items.filter((i) => i.row.status === c.status).length, word: columnWord(c).toLowerCase() }))
     .filter((c) => c.n > 0)
     .map((c) => `${c.n} ${c.word}`)
-    .join(" · ");
-}
-
-function roleWords(rows: Row[]): string {
-  const counts = new Map<string, number>();
-  for (const r of rows) {
-    const role = r.role ?? "solo";
-    counts.set(role, (counts.get(role) ?? 0) + 1);
-  }
-  return [...counts].map(([role, n]) => `${n} ${n === 1 ? role : role.endsWith("s") ? role : `${role}s`}`).join(" · ");
+    .join(", ");
 }
 
 const EDGE = 1;
@@ -55,10 +48,11 @@ const DROP = 28;
 const ELBOW = 10;
 const PORT = 6;
 const SIBLING_GAP = SPACING[4];
-const GRID = 24;
 
 // When each agent was last handed something, for the light along its connector and its card lighting up.
 const Arrivals = createContext<ReadonlyMap<string, number>>(new Map());
+
+const Selected = createContext<string | null>(null);
 
 function useArrival(row: Row | undefined): number | undefined {
   const stamp = useContext(Arrivals).get(row?.id ?? "");
@@ -79,27 +73,22 @@ function useArrivals(view: PigView): ReadonlyMap<string, number> {
 // Cards rise in level by level, and the connectors under a card come in just after it.
 const STEP_MS = 90;
 
-// Like TavrixUI's Agent Crew, the connectors from a card take that card's colour; the team's take the accent.
-function railColour(colour: string): string {
-  return tint(colour, "99");
+// Connectors say who reports to whom and nothing else, so they stay quiet; only a handoff lights one up.
+function rail(theme: PluginTheme): string {
+  return tint(theme.colors.foregroundMuted, "66");
 }
 
-function Port({ theme, colour }: { theme: PluginTheme; colour: string }) {
-  return <View style={{ width: PORT, height: PORT, borderRadius: PORT / 2, backgroundColor: theme.colors.surface1, borderWidth: EDGE, borderColor: railColour(colour), marginTop: -PORT / 2 }} />;
+function Port({ theme }: { theme: PluginTheme }) {
+  return <View style={{ width: PORT, height: PORT, borderRadius: PORT / 2, backgroundColor: theme.colors.surface1, borderWidth: EDGE, borderColor: rail(theme), marginTop: -PORT / 2 }} />;
 }
 
-function Stem({ theme, colour }: { theme: PluginTheme; colour: string }) {
+function Stem({ theme }: { theme: PluginTheme }) {
   return (
     <View style={{ alignItems: "center" }}>
-      <Port theme={theme} colour={colour} />
-      <View style={{ width: EDGE, height: DROP - PORT / 2, backgroundColor: railColour(colour) }} />
+      <Port theme={theme} />
+      <View style={{ width: EDGE, height: DROP - PORT / 2, backgroundColor: rail(theme) }} />
     </View>
   );
-}
-
-function useRowColour(theme: PluginTheme): (row: Row | undefined) => string {
-  const palette = usePalette(theme);
-  return (row) => (!row || row.dim ? theme.colors.foregroundMuted : paint(palette, row.role, row.id));
 }
 
 const RAIL_INSET = SPACING[6];
@@ -115,61 +104,61 @@ function columnWidth(node: Node): number {
   return ORG_CARD + (RAIL_INSET + RAIL_REACH) * depthOf(node);
 }
 
-function Elbow({ colour, first, last, stemAt, light }: { colour: string; first: boolean; last: boolean; stemAt: number; light?: { stamp: number; fromX: number } }) {
-  const rail = railColour(colour);
+function Elbow({ theme, first, last, stemAt, light }: { theme: PluginTheme; first: boolean; last: boolean; stemAt: number; light?: { stamp: number; fromX: number } }) {
+  const line = rail(theme);
   const only = first && last;
   const middle = !first && !last;
   return (
     <View style={{ flexDirection: "row", alignSelf: "stretch", height: DROP }}>
-      <View style={{ width: stemAt, borderColor: rail, borderTopWidth: first ? 0 : EDGE, borderRightWidth: last && !first ? EDGE : 0, borderTopRightRadius: last && !first ? ELBOW : 0 }} />
-      <View style={{ flex: 1, borderColor: rail, borderTopWidth: last ? 0 : EDGE, borderLeftWidth: first && !last ? EDGE : 0, borderTopLeftRadius: first && !last ? ELBOW : 0 }} />
-      {only || middle ? <View style={{ position: "absolute", left: stemAt, top: 0, bottom: 0, width: EDGE, backgroundColor: rail }} /> : null}
-      {light ? <Light key={light.stamp} colour={colour} fromX={light.fromX} x={stemAt} toY={DROP} edge={EDGE} /> : null}
+      <View style={{ width: stemAt, borderColor: line, borderTopWidth: first ? 0 : EDGE, borderRightWidth: last && !first ? EDGE : 0, borderTopRightRadius: last && !first ? ELBOW : 0 }} />
+      <View style={{ flex: 1, borderColor: line, borderTopWidth: last ? 0 : EDGE, borderLeftWidth: first && !last ? EDGE : 0, borderTopLeftRadius: first && !last ? ELBOW : 0 }} />
+      {only || middle ? <View style={{ position: "absolute", left: stemAt, top: 0, bottom: 0, width: EDGE, backgroundColor: line }} /> : null}
+      {light ? <Light key={light.stamp} colour={accentInk(theme)} fromX={light.fromX} x={stemAt} toY={DROP} edge={EDGE} /> : null}
     </View>
   );
 }
 
-function Stack({ theme, colour, kids, level, task, open }: { theme: PluginTheme; colour: string; kids: Node[]; level: number; task: (id: string) => Task | undefined; open: (id: string) => void }) {
+function Stack({ theme, kids, level, task, open }: { theme: PluginTheme; kids: Node[]; level: number; task: (id: string) => Task | undefined; open: (id: string) => void }) {
   return (
     <Appear lift={0} delay={level * STEP_MS} style={{ marginLeft: RAIL_INSET }}>
       <View style={{ position: "absolute", left: -PORT / 2 + EDGE / 2, top: 0, zIndex: 1 }}>
-        <Port theme={theme} colour={colour} />
+        <Port theme={theme} />
       </View>
       {kids.map((kid, i) => (
-        <StackRow key={kid.row?.id ?? i} theme={theme} colour={colour} kid={kid} last={i === kids.length - 1} level={level} task={task} open={open} />
+        <StackRow key={kid.row?.id ?? i} theme={theme} kid={kid} last={i === kids.length - 1} level={level} task={task} open={open} />
       ))}
     </Appear>
   );
 }
 
-function StackRow({ theme, colour, kid, last, level, task, open }: { theme: PluginTheme; colour: string; kid: Node; last: boolean; level: number; task: (id: string) => Task | undefined; open: (id: string) => void }) {
-  const rail = railColour(colour);
-  const kidColour = useRowColour(theme)(kid.row);
+function StackRow({ theme, kid, last, level, task, open }: { theme: PluginTheme; kid: Node; last: boolean; level: number; task: (id: string) => Task | undefined; open: (id: string) => void }) {
+  const line = rail(theme);
   const arrived = useArrival(kid.row);
+  const selected = useContext(Selected);
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
       <View style={{ width: RAIL_REACH, alignSelf: "stretch" }}>
         {last ? (
-          <View style={{ position: "absolute", left: 0, top: 0, width: RAIL_REACH, height: TICK_Y + EDGE, borderColor: rail, borderLeftWidth: EDGE, borderBottomWidth: EDGE, borderBottomLeftRadius: ELBOW }} />
+          <View style={{ position: "absolute", left: 0, top: 0, width: RAIL_REACH, height: TICK_Y + EDGE, borderColor: line, borderLeftWidth: EDGE, borderBottomWidth: EDGE, borderBottomLeftRadius: ELBOW }} />
         ) : (
           <>
-            <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: EDGE, backgroundColor: rail }} />
-            <View style={{ position: "absolute", left: 0, top: TICK_Y, width: RAIL_REACH, height: EDGE, backgroundColor: rail }} />
+            <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: EDGE, backgroundColor: line }} />
+            <View style={{ position: "absolute", left: 0, top: TICK_Y, width: RAIL_REACH, height: EDGE, backgroundColor: line }} />
           </>
         )}
         {arrived ? (
           <View style={{ position: "absolute", left: 0, top: TICK_Y }}>
-            <Light key={arrived} colour={colour} fromX={0} x={RAIL_REACH} toY={0} edge={EDGE} />
+            <Light key={arrived} colour={accentInk(theme)} fromX={0} x={RAIL_REACH} toY={0} edge={EDGE} />
           </View>
         ) : null}
       </View>
       <View style={{ paddingTop: STACK_GAP }}>
         {kid.row ? (
           <Appear delay={level * STEP_MS} style={{ width: ORG_CARD }}>
-            <AgentCard theme={theme} row={kid.row} task={task(kid.row.id)} arrived={arrived} onPress={() => open(kid.row!.id)} />
+            <AgentCard theme={theme} row={kid.row} task={task(kid.row.id)} arrived={arrived} selected={selected === kid.row.id} onPress={() => open(kid.row!.id)} />
           </Appear>
         ) : null}
-        {kid.kids.length > 0 ? <Stack theme={theme} colour={kidColour} kids={kid.kids} level={level + 1} task={task} open={open} /> : null}
+        {kid.kids.length > 0 ? <Stack theme={theme} kids={kid.kids} level={level + 1} task={task} open={open} /> : null}
       </View>
     </View>
   );
@@ -201,7 +190,7 @@ function fanShape(kids: Node[], level: number): Shape & { kids: Shape[] } {
   return { width, anchor: anchors.length === 0 ? 0 : (anchors[0] + anchors[anchors.length - 1]) / 2, kids: shapes };
 }
 
-function Fan({ theme, colour, kids, level, task, open }: { theme: PluginTheme; colour: string; kids: Node[]; level: number; task: (id: string) => Task | undefined; open: (id: string) => void }) {
+function Fan({ theme, kids, level, task, open }: { theme: PluginTheme; kids: Node[]; level: number; task: (id: string) => Task | undefined; open: (id: string) => void }) {
   const arrivals = useContext(Arrivals);
   if (kids.length === 0) return null;
   const shape = fanShape(kids, level + 1);
@@ -209,7 +198,7 @@ function Fan({ theme, colour, kids, level, task, open }: { theme: PluginTheme; c
   return (
     <View style={{ width: shape.width }}>
       <Appear lift={0} delay={level * STEP_MS + STEP_MS / 2} style={{ alignSelf: "flex-start", marginLeft: shape.anchor - PORT / 2 }}>
-        <Stem theme={theme} colour={colour} />
+        <Stem theme={theme} />
       </Appear>
       <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
         {kids.map((kid, i) => {
@@ -217,7 +206,7 @@ function Fan({ theme, colour, kids, level, task, open }: { theme: PluginTheme; c
           return (
             <View key={kid.row?.id ?? i} style={{ width: shape.kids[i].width + SIBLING_GAP }}>
               <Appear lift={0} delay={level * STEP_MS + STEP_MS / 2}>
-                <Elbow colour={colour} first={i === 0} last={i === kids.length - 1} stemAt={SIBLING_GAP / 2 + shape.kids[i].anchor} light={isFresh(stamp) ? { stamp, fromX: shape.anchor - starts[i] } : undefined} />
+                <Elbow theme={theme} first={i === 0} last={i === kids.length - 1} stemAt={SIBLING_GAP / 2 + shape.kids[i].anchor} light={isFresh(stamp) ? { stamp, fromX: shape.anchor - starts[i] } : undefined} />
               </Appear>
               <View style={{ paddingHorizontal: SIBLING_GAP / 2 }}>
                 <Branch theme={theme} node={kid} level={level + 1} shape={shape.kids[i]} task={task} open={open} />
@@ -231,16 +220,16 @@ function Fan({ theme, colour, kids, level, task, open }: { theme: PluginTheme; c
 }
 
 function Branch({ theme, node, level, shape, task, open }: { theme: PluginTheme; node: Node; level: number; shape: Shape; task: (id: string) => Task | undefined; open: (id: string) => void }) {
-  const colour = useRowColour(theme)(node.row);
   const arrived = useArrival(node.row);
+  const selected = useContext(Selected);
   return (
     <View style={{ width: shape.width }}>
       {node.row ? (
         <Appear delay={level * STEP_MS} style={{ width: ORG_CARD, marginLeft: shape.anchor - ORG_CARD / 2 }}>
-          <AgentCard theme={theme} row={node.row} task={task(node.row.id)} arrived={arrived} onPress={() => open(node.row!.id)} />
+          <AgentCard theme={theme} row={node.row} task={task(node.row.id)} arrived={arrived} selected={selected === node.row.id} onPress={() => open(node.row!.id)} />
         </Appear>
       ) : null}
-      {node.kids.length === 0 ? null : level >= FAN_LEVELS ? <Stack theme={theme} colour={colour} kids={node.kids} level={level + 1} task={task} open={open} /> : <Fan theme={theme} colour={colour} kids={node.kids} level={level} task={task} open={open} />}
+      {node.kids.length === 0 ? null : level >= FAN_LEVELS ? <Stack theme={theme} kids={node.kids} level={level + 1} task={task} open={open} /> : <Fan theme={theme} kids={node.kids} level={level} task={task} open={open} />}
     </View>
   );
 }
@@ -251,48 +240,28 @@ function TeamTree({ theme, roots, task, open }: { theme: PluginTheme; roots: Nod
   const lean = shape.width - 2 * shape.anchor;
   return (
     <View style={{ paddingLeft: Math.max(0, -lean), paddingRight: Math.max(0, lean) }}>
-      <Fan theme={theme} colour={theme.colors.accent} kids={roots} level={0} task={task} open={open} />
+      <Fan theme={theme} kids={roots} level={0} task={task} open={open} />
     </View>
   );
 }
-function TeamNode({ theme, name, template, rows, icon, onPress }: { theme: PluginTheme; name: string; template?: string; rows: Row[]; icon: string; onPress?: () => void }) {
-  const accent = theme.colors.accent;
+function TeamNode({ theme, name, template, rows, onPress }: { theme: PluginTheme; name: string; template?: string; rows: Row[]; onPress?: () => void }) {
   return (
-    <PressRow theme={theme} onPress={onPress} label={`About ${name}`} style={{ flexDirection: "row", alignItems: "center", gap: SPACING[2], paddingVertical: SPACING[1.5], paddingLeft: SPACING[1.5], paddingRight: SPACING[3], borderRadius: 999, borderWidth: 1, borderColor: tint(accent, "55"), backgroundColor: tint(accent, "14"), maxWidth: "100%" }}>
-      <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: tint(accent, "2a"), alignItems: "center", justifyContent: "center" }}>
-        <Icon name={icon} size={ICON_SIZE.sm} color={accent} />
-      </View>
-      <Text style={[text(theme, "section"), { flexShrink: 1 }]} numberOfLines={1}>
+    <PressRow theme={theme} onPress={onPress} label={`About ${name}`} style={{ flexDirection: "row", alignItems: "center", gap: SPACING[2], minHeight: 30, paddingHorizontal: SPACING[2], borderRadius: RADIUS.md, maxWidth: "100%" }}>
+      <Text style={[text(theme, "detailTitle"), { fontSize: 15, fontWeight: "600", flexShrink: 1 }]} numberOfLines={1}>
         {name}
       </Text>
-      {template ? (
-        <Text style={[text(theme, "label"), { flexShrink: 1 }]} numberOfLines={1}>
-          {template}
-        </Text>
-      ) : null}
-      <View style={{ width: 1, height: 14, backgroundColor: tint(accent, "55") }} />
+      {template ? <Tag theme={theme} label={template} /> : null}
       <Text style={[text(theme, "label"), { flexShrink: 1 }]} numberOfLines={1}>
-        {roleWords(rows)}
+        {workingWords(rows)}
       </Text>
     </PressRow>
   );
 }
 
 function Canvas({ theme, children, fill }: { theme: PluginTheme; children: ReactNode; fill?: boolean }) {
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  const line = tint(theme.colors.foregroundMuted, "12");
-  const columns = Math.ceil(size.width / GRID);
-  const lines = Math.ceil(size.height / GRID);
   return (
-    <View onLayout={(e) => setSize(e.nativeEvent.layout)} style={{ flex: fill ? 1 : undefined, borderRadius: CARD_RADIUS, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1, overflow: "hidden" }}>
-      <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
-        {Array.from({ length: columns }, (_, i) => (
-          <View key={`c${i}`} style={{ position: "absolute", top: 0, bottom: 0, left: (i + 1) * GRID, width: 1, backgroundColor: line }} />
-        ))}
-        {Array.from({ length: lines }, (_, i) => (
-          <View key={`r${i}`} style={{ position: "absolute", left: 0, right: 0, top: (i + 1) * GRID, height: 1, backgroundColor: line }} />
-        ))}
-      </View>
+    <View style={{ flex: fill ? 1 : undefined, borderRadius: fill ? CARD_RADIUS : 0, borderWidth: fill ? 1 : 0, borderTopWidth: 1, borderBottomWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface0, overflow: "hidden" }}>
+      <Dots theme={theme} />
       {children}
     </View>
   );
@@ -361,7 +330,7 @@ function ToolButton({ theme, icon, label, onPress, disabled }: { theme: PluginTh
 
 function ZoomBar({ theme, scale, onScale, onFit, onExpand }: { theme: PluginTheme; scale: number; onScale: (s: number) => void; onFit: () => void; onExpand?: () => void }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[0.5], padding: SPACING[0.5], borderRadius: RADIUS.lg, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface2 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[0.5], padding: SPACING[0.5], borderRadius: RADIUS.lg, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
       <ToolButton theme={theme} icon="Minus" label="Zoom out" onPress={() => onScale(zoomStep(scale, -1))} disabled={scale <= ZOOM_STEPS[0]} />
       <Pressable onPress={() => onScale(1)} accessibilityRole="button" accessibilityLabel="Reset zoom" style={{ minWidth: 44, alignItems: "center" }}>
         <Text style={[text(theme, "label"), { fontVariant: ["tabular-nums"] }]}>{`${Math.round(scale * 100)}%`}</Text>
@@ -376,9 +345,10 @@ function ZoomBar({ theme, scale, onScale, onFit, onExpand }: { theme: PluginThem
 
 function SoloCard({ theme, row, task, open }: { theme: PluginTheme; row: Row; task: (id: string) => Task | undefined; open: (id: string) => void }) {
   const arrived = useArrival(row);
+  const selected = useContext(Selected);
   return (
     <Appear style={{ width: ORG_CARD }}>
-      <AgentCard theme={theme} row={row} task={task(row.id)} arrived={arrived} onPress={() => open(row.id)} />
+      <AgentCard theme={theme} row={row} task={task(row.id)} arrived={arrived} selected={selected === row.id} onPress={() => open(row.id)} />
     </Appear>
   );
 }
@@ -391,7 +361,7 @@ function GraphBody({ theme, teams, solos, tree, task, open }: { theme: PluginThe
           {teams.map((t) => (
             <View key={t.id} style={{ alignItems: "center" }}>
               <Appear>
-                <TeamNode theme={theme} name={t.name} template={t.template} rows={t.rows} icon="Users" onPress={t.onHead} />
+                <TeamNode theme={theme} name={t.name} template={t.template} rows={t.rows} onPress={t.onHead} />
               </Appear>
               <TeamTree theme={theme} roots={graphOf(t.rows, tree)} task={task} open={open} />
             </View>
@@ -474,8 +444,8 @@ function BandHead({ theme, label, items, columns, fold }: { theme: PluginTheme; 
   const { name, path } = dirWords(label);
   const counts = countWords(items, columns);
   return (
-    <PressRow theme={theme} onPress={fold?.onToggle} expanded={fold?.open} label={fold ? `${fold.open ? "Fold" : "Unfold"} ${name}` : name} style={{ flexDirection: "row", alignItems: "center", gap: SPACING[2], minHeight: ROW_MIN - SPACING[2], marginTop: SPACING[4], paddingHorizontal: SPACING[2], borderRadius: RADIUS.md }}>
-      {fold ? <Icon name={fold.open ? "ChevronDown" : "ChevronRight"} size={ICON_SIZE.sm} color={theme.colors.foregroundMuted} /> : <Icon name="Folder" size={ICON_SIZE.sm} color={theme.colors.foregroundMuted} />}
+    <PressRow theme={theme} onPress={fold?.onToggle} expanded={fold?.open} label={fold ? `${fold.open ? "Fold" : "Unfold"} ${name}` : name} style={{ flexDirection: "row", alignItems: "center", gap: SPACING[2], minHeight: ROW_MIN - SPACING[1], paddingHorizontal: SPACING[4] }}>
+      {fold ? <Icon name={fold.open ? "ChevronDown" : "ChevronRight"} size={ICON_SIZE.sm} color={theme.colors.foregroundMuted} /> : null}
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: SPACING[1.5], flexShrink: 1, minWidth: 0 }}>
         <Text style={[text(theme, "section"), { flexShrink: 1, minWidth: 0 }]} numberOfLines={1}>
           {name}
@@ -503,15 +473,14 @@ function GraphEmpty({ theme, team, goneCount, onShowGone }: { theme: PluginTheme
       <View style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.surface1, borderWidth: 1, borderColor: theme.colors.border }}>
         <Icon name="Network" size={ICON_SIZE.md} color={theme.colors.foregroundMuted} />
       </View>
-      <Text style={text(theme, "section")}>{goneCount > 0 ? "Everyone here is gone" : "No one is here"}</Text>
+      <Text style={text(theme, "section")}>{goneCount > 0 ? "Everyone here has exited" : "No one is here"}</Text>
       <Text style={[text(theme, "meta"), { textAlign: "center", maxWidth: 360 }]}>{goneCount > 0 ? `${goneCount} ${goneCount === 1 ? "session" : "sessions"} ended${team ? " in this team" : ""}. Show them to see what they did.` : "When an agent works in a team or on its own, its card shows up here."}</Text>
-      {goneCount > 0 ? <Chip theme={theme} label="Show gone" count={goneCount} on={false} onPress={onShowGone} /> : null}
+      {goneCount > 0 ? <Chip theme={theme} label="Show exited" count={goneCount} on={false} onPress={onShowGone} /> : null}
     </View>
   );
 }
 
-export function Graph({ theme, view, dirs, open }: { theme: PluginTheme; view: PigView; dirs?: Dir[]; open: (id: string) => void }) {
-  const palette = usePalette(theme);
+export function Graph({ theme, view, dirs, selected, open }: { theme: PluginTheme; view: PigView; dirs?: Dir[]; selected: string | null; open: (id: string) => void }) {
   const [team, setTeam] = useState("");
   const [gone, setGone] = useState(false);
   const [opened, setOpened] = useState<Record<string, boolean>>({});
@@ -527,32 +496,24 @@ export function Graph({ theme, view, dirs, open }: { theme: PluginTheme; view: P
   const unfolded = (d: Dir) => opened[d.path] ?? !d.folded;
   const goneShown = gone || boardDirs.some((d) => d.folded && unfolded(d) && inTeam.some((i) => i.dir === d.path));
   const visible = (items: Item[]) => items.filter((i) => goneShown || i.row.status !== "gone");
-  const shown = visible(inTeam);
   const allBands = boardDirs.map((d) => ({ dir: d, items: inTeam.filter((i) => i.dir === d.path) })).filter((b) => b.items.length > 0 && (b.dir.folded || visible(b.items).length > 0));
   const hidden = new Set(hiddenDirs);
   const bands = allBands.filter((b) => !hidden.has(b.dir.path));
   const graphOptions = allBands.map((b) => ({ value: b.dir.path, label: dirWords(b.dir.label).name, count: b.items.length }));
-  const columns = view.board.columns.filter((c) => c.status !== "gone" || goneShown);
-  const legend = columns.filter((c) => shown.some((i) => i.row.status === c.status)).map((c) => ({ label: columnWord(c), colour: statusColour(palette, c.status) }));
   const arrivals = useArrivals(view);
   return (
     <Arrivals.Provider value={arrivals}>
+      <Selected.Provider value={selected}>
       <View>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACING[2], paddingHorizontal: SPACING[4], paddingTop: SPACING[3] }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACING[2], paddingHorizontal: SPACING[4], paddingVertical: SPACING[2] + 2 }}>
           {teamTabs.length <= TEAM_CHIPS_MAX ? (
-            <>
-              <Text style={text(theme, "label")}>Team</Text>
-              {teamTabs.map((t) => (
-                <Chip key={t.key} theme={theme} label={t.label} count={t.count} on={team === t.key} onPress={() => setTeam(t.key)} />
-              ))}
-            </>
+            teamTabs.length > 1 ? <Segment theme={theme} label="Team" options={teamTabs.map((t) => ({ id: t.key, label: `${t.label} ${t.count}` }))} value={team} onPick={setTeam} /> : null
           ) : (
             <Select theme={theme} label="Team" value={team} options={teamTabs.map((t) => ({ value: t.key, label: t.label, count: t.count }))} onPick={setTeam} />
           )}
           {allBands.length > 1 ? <MultiSelect theme={theme} label="Graphs" values={allBands.filter((b) => !hidden.has(b.dir.path)).map((b) => b.dir.path)} options={graphOptions} onChange={(shown) => setHiddenDirs(allBands.map((b) => b.dir.path).filter((p) => !shown.includes(p)))} /> : null}
           <View style={{ flex: 1 }} />
-          <Legend theme={theme} entries={legend} />
-          <Chip theme={theme} label={gone ? "Hide gone" : "Show gone"} count={goneCount} on={gone} onPress={() => setGone(!gone)} />
+          {goneCount > 0 ? <Chip theme={theme} label={gone ? "Hide exited" : "Show exited"} count={goneCount} on={gone} onPress={() => setGone(!gone)} /> : null}
         </View>
         {allBands.length === 0 ? <GraphEmpty theme={theme} team={team} goneCount={goneCount} onShowGone={() => setGone(true)} /> : null}
         {allBands.length > 0 && bands.length === 0 ? (
@@ -561,7 +522,7 @@ export function Graph({ theme, view, dirs, open }: { theme: PluginTheme; view: P
             <Chip theme={theme} label="Show all" count={allBands.length} on={false} onPress={() => setHiddenDirs([])} />
           </View>
         ) : null}
-        <View style={{ paddingHorizontal: SPACING[4] }}>
+        <View>
           {bands.map(({ dir, items: whole }) => {
             const isOpen = unfolded(dir);
             const items = dir.folded ? whole : visible(whole);
@@ -571,7 +532,7 @@ export function Graph({ theme, view, dirs, open }: { theme: PluginTheme; view: P
               <View key={dir.path}>
                 <BandHead theme={theme} label={dir.label} items={items} columns={view.board.columns} fold={{ open: isOpen, onToggle: () => setOpened({ ...opened, [dir.path]: !isOpen }) }} />
                 {isOpen ? (
-                  <View style={{ paddingTop: SPACING[2] }}>
+                  <View>
                     <DirGraph theme={theme} label={dir.label} teams={teams.map(([teamId, group]) => ({ id: teamId, name: teamName(teamId), template: tree.templates.get(teamId), rows: group.map((i) => i.row), onHead: view.details[`\u0000team:${teamId}`] ? () => open(`\u0000team:${teamId}`) : undefined }))} solos={solos} tree={tree} task={taskOf} open={open} />
                   </View>
                 ) : null}
@@ -580,6 +541,7 @@ export function Graph({ theme, view, dirs, open }: { theme: PluginTheme; view: P
           })}
         </View>
       </View>
+      </Selected.Provider>
     </Arrivals.Provider>
   );
 }

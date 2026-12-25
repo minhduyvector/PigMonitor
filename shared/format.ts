@@ -3,6 +3,14 @@ const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 const DATE_AFTER_MS = 7 * DAY_MS;
 
+const UNIT_MS: Record<string, number> = { s: 1000, m: MINUTE_MS, h: HOUR_MS, d: DAY_MS };
+
+// piggery's own short ages ("26m") read back into time.
+export function ageMs(age: string): number | null {
+  const read = /^(\d+)([smhd])$/.exec(age.trim());
+  return read ? Number(read[1]) * UNIT_MS[read[2]] : null;
+}
+
 export function ageLong(ms: number, now: number): string {
   const s = Math.max(0, Math.round((now - ms) / 1000));
   if (s < 45) return "just now";

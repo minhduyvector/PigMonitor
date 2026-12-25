@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AvatarSettings, DEFAULT_AVATAR_SETTINGS, MAX_AVATAR_IMAGE_BYTES, MAX_AVATAR_IMAGES, addAvatarImage, assignAvatars, avatarUploadError, centreSquare, imageInUse, avatarPeopleOf, migrateAvatarSettings, pickAvatar, removeAvatarImage, type AvatarPerson } from "./avatar.ts";
+import { AvatarSettings, DEFAULT_AVATAR_SETTINGS, MAX_AVATAR_IMAGE_BYTES, MAX_AVATAR_IMAGES, addAvatarImage, assignAvatars, builtInAvatars, avatarUploadError, centreSquare, imageInUse, avatarPeopleOf, migrateAvatarSettings, pickAvatar, removeAvatarImage, type AvatarPerson } from "./avatar.ts";
 import type { AvatarGroupKey } from "./avatar.ts";
 import type { Row, View } from "./view.ts";
 
@@ -318,4 +318,41 @@ test("the crop is the largest centred square of the picture", () => {
   assert.deepEqual(centreSquare(400, 300), { x: 50, y: 0, side: 300 });
   assert.deepEqual(centreSquare(300, 501), { x: 0, y: 100, side: 300 });
   assert.deepEqual(centreSquare(256, 256), { x: 0, y: 0, side: 256 });
+});
+
+const SIZES: Record<AvatarGroupKey, number> = { supervisor: 4, lead: 4, peer: 8, executor: 4, advisor: 4, solo: 8 };
+
+test("built-in pictures: one per person, distinct in a role of a team while any is free, and nobody's changes when someone joins", () => {
+  const team = inTeam("t1", [...crew("supervisor", 1), ...crew("lead", 2), ...crew("peer", 6)]);
+  const before = builtInAvatars(team, SIZES);
+  assert.equal(before.size, team.length);
+  for (const role of ["lead", "peer"] as const) {
+    const used = team.filter((p) => p.role === role).map((p) => before.get(p.id));
+    assert.ok(used.every((a) => a?.group === role && a.index < SIZES[role]));
+    assert.equal(new Set(used.map((a) => a?.index)).size, used.length);
+  }
+  const after = builtInAvatars([...team, { id: "t1/late", role: "peer", teamId: "t1", joinedAt: 9000 }], SIZES);
+  for (const p of team) assert.deepEqual(after.get(p.id), before.get(p.id));
+});
+
+test("built-in pictures: more people than pictures share, an unknown role is drawn as a peer, a solo as a solo, and the Human gets none", () => {
+  const many = builtInAvatars(inTeam("t1", crew("lead", 9)), SIZES);
+  assert.equal(many.size, 9);
+  const mixed = builtInAvatars([{ id: "a", role: "librarian", teamId: "t" }, { id: "b", role: undefined, solo: true }, { id: "c", role: "human" }], SIZES);
+  assert.equal(mixed.get("a")?.group, "peer");
+  assert.equal(mixed.get("b")?.group, "solo");
+  assert.equal(mixed.has("c"), false);
+});
+
+test("settings saved before the built-in pictures existed use them", () => {
+  assert.equal(AvatarSettings.parse({ mode: "auto", libraries: {}, assigned: {} }).builtIn, true);
+});
+
+test("built-in pictures: solo sessions differ while any is free, and one that ends leaves the others theirs unless they stood in its way", () => {
+  const solos = Array.from({ length: 8 }, (_, i): AvatarPerson => ({ id: `solo-${i}`, role: undefined, solo: true, joinedAt: 100 + i }));
+  const all = builtInAvatars(solos, SIZES);
+  assert.equal(new Set([...all.values()].map((a) => a.index)).size, 8);
+  assert.equal(builtInAvatars([...solos, { id: "solo-late", role: undefined, solo: true, joinedAt: 999 }], SIZES).size, 9);
+  const without = builtInAvatars(solos.slice(0, 7), SIZES);
+  for (const p of solos.slice(0, 7)) assert.deepEqual(without.get(p.id), all.get(p.id));
 });

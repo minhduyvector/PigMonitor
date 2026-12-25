@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon } from "@getpaseo/plugin/client/react-native";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { useState } from "react";
 import { Image, Text, View } from "react-native";
 import { useAvatarPicture } from "./avatar-pictures.ts";
@@ -15,10 +15,11 @@ function initials(name: string): string {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
-export function Avatar({ theme, name, colour, size = AVATAR, icon, imageId, imageUri, dim }: { theme: PluginTheme; name: string; colour: string; size?: number; icon?: string; imageId?: string; imageUri?: string; dim?: boolean }) {
+export function Avatar({ theme, name, colour, size = AVATAR, icon, imageId, imageUri, fallbackUri, dim }: { theme: PluginTheme; name: string; colour: string; size?: number; icon?: string; imageId?: string; imageUri?: string; fallbackUri?: string; dim?: boolean }) {
   const fetched = useAvatarPicture(imageUri ? undefined : imageId);
   const [broken, setBroken] = useState<string | null>(null);
-  const uri = imageUri ?? fetched;
+  // The built-in picture stands in for whoever has no picture of their own; while an own one loads, the initials do.
+  const uri = imageUri ?? fetched ?? (imageId ? undefined : fallbackUri);
   const picture = uri && uri !== broken ? uri : null;
   const c = dim ? theme.colors.foregroundMuted : colour;
   const big = size >= AVATAR;

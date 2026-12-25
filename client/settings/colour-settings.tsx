@@ -1,9 +1,9 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings } from "@getpaseo/plugin/client";
-import { useToast } from "@getpaseo/plugin/client/react-native";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
-import { exportPalette, importPalette, mergePalette, PALETTE_KEYS, parseTeamHues, resetPalette, resetPaletteValue, setPaletteValue, valueError, type PaletteKey, type PaletteOverrides } from "../../shared/piggery/palette.ts";
+import { exportPalette, importPalette, mergePalette, PALETTE_KEYS, resetPalette, resetPaletteValue, setPaletteValue, valueError, type PaletteKey, type PaletteOverrides } from "../../shared/piggery/palette.ts";
 import { colourSettings } from "../../shared/rpc.ts";
 import { SectionTitle } from "../kit/section.tsx";
 import { RADIUS, SPACING, text } from "../kit/theme.ts";
@@ -11,7 +11,7 @@ import { resolveColour } from "../piggery/palette.tsx";
 
 const LABELS: Record<PaletteKey, string> = {
   working: "Working",
-  waiting: "Waiting",
+  waiting: "Needs you",
   idle: "Idle",
   gone: "Exited",
   supervisor: "Supervisor (chair)",
@@ -20,9 +20,6 @@ const LABELS: Record<PaletteKey, string> = {
   executor: "Executor (member)",
   advisor: "Advisor (oracle, reviewer)",
   mail: "Unread mail",
-  mailHeld: "Held mail",
-  team: "Teams tile",
-  teamHues: "Team lanes (1 to 8 hex, comma-separated)",
 };
 
 const SWATCH = 22;
@@ -32,15 +29,8 @@ function copyText(value: string): Promise<void> {
   return clipboard ? clipboard.writeText(value) : Promise.reject(new Error("Clipboard unavailable"));
 }
 
-function Swatches({ theme, colours }: { theme: PluginTheme; colours: string[] | null }) {
-  if (!colours) return <View accessibilityLabel="not a colour" style={{ width: SWATCH, height: SWATCH, borderRadius: RADIUS.md, borderWidth: 1, borderStyle: "dashed", borderColor: theme.colors.statusDanger }} />;
-  return (
-    <View style={{ flexDirection: "row", gap: 2 }}>
-      {colours.map((colour, i) => (
-        <View key={i} accessibilityLabel={colour} style={{ width: colours.length > 1 ? SWATCH / 2 : SWATCH, height: SWATCH, borderRadius: RADIUS.md, backgroundColor: colour, borderWidth: 1, borderColor: theme.colors.border }} />
-      ))}
-    </View>
-  );
+function Swatch({ theme, colour }: { theme: PluginTheme; colour: string | null }) {
+  return <View accessibilityLabel={colour ?? "not a colour"} style={{ width: SWATCH, height: SWATCH, borderRadius: RADIUS.md, borderWidth: 1, borderStyle: colour ? "solid" : "dashed", borderColor: colour ? theme.colors.border : theme.colors.statusDanger, backgroundColor: colour ?? "transparent" }} />;
 }
 
 function SmallButton({ theme, label, disabled, onPress }: { theme: PluginTheme; label: string; disabled?: boolean; onPress: () => void }) {
@@ -53,10 +43,10 @@ function SmallButton({ theme, label, disabled, onPress }: { theme: PluginTheme; 
 
 function ColourRow({ theme, name, value, overridden, onChange, onReset }: { theme: PluginTheme; name: PaletteKey; value: string; overridden: boolean; onChange: (value: string) => void; onReset: () => void }) {
   const valid = valueError(name, value) === null;
-  const colours = !valid ? null : name === "teamHues" ? parseTeamHues(value) : [resolveColour(theme, value.trim())];
+  const colour = valid ? resolveColour(theme, value.trim()) : null;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING[2], flexWrap: "wrap" }}>
-      <Swatches theme={theme} colours={colours} />
+      <Swatch theme={theme} colour={colour} />
       <Text style={[text(theme, "rowTitle"), { width: 200 }]} numberOfLines={2}>
         {LABELS[name]}
       </Text>
@@ -112,7 +102,7 @@ export function ColourSettings({ theme }: { theme: PluginTheme }) {
       <View style={{ marginHorizontal: -SPACING[4] }}>
         <SectionTitle theme={theme} icon="Palette" title="Colours" />
       </View>
-      <Text style={text(theme, "meta")}>A hex colour (#rgb, #rrggbb, #rrggbbaa) or a Paseo theme token such as statusSuccess or accent. Fills and borders are made from these.</Text>
+      <Text style={text(theme, "meta")}>A hex colour (#rgb, #rrggbb, #rrggbbaa) or a Paseo theme token such as statusSuccess or accent. The first four colour what an agent is doing everywhere; the role colours only ring the pictures and initials.</Text>
       {PALETTE_KEYS.map((key) => (
         <ColourRow
           key={key}
